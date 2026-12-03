@@ -274,6 +274,14 @@ impl Universe {
             .get_or_init(|| logs::scan_sessions(&self.roots, &mut **self.cache.borrow_mut()))
     }
 
+    /// The same Sessions, mutable — for `brief::load_for_sessions`, which
+    /// attaches each Session's Brief in place, as Python mutates the objects
+    /// `sessions()` handed out (`cli`'s inbox `--json` then prints them).
+    pub fn sessions_mut(&mut self) -> &mut [Session] {
+        self.sessions();
+        self.sessions.get_mut().expect("initialised by sessions()")
+    }
+
     /// The Claude Code root alone — for the one consumer whose layout is
     /// Claude's (subagent transcripts, ADR 0004 § the worktree lane).
     pub fn projects_dir(&self) -> Option<&Path> {

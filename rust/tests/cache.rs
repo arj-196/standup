@@ -9,11 +9,20 @@
 //!   its rows were not written for, and a log that no longer exists — none may
 //!   change a value served or reach the user as an error.
 //!
-//! The Python file drives several of these through `cli.main` views. Until
-//! `cli` and the dialects are ported, each case pins the same contract at the
-//! cache's own surface — the value served cold, warm and deleted is the value
-//! computed — and the view-level halves are owed by those ports (see each
-//! test's note). Every path is a temp dir: nothing here reaches `~/.standup`.
+//! The Python file drives several of these through `cli.main` views. Each
+//! case pins the contract at the cache's own surface — the value served cold,
+//! warm and deleted is the value computed — and the view-level halves run
+//! through `cli::run` at the end of this file. Every path is a temp dir:
+//! nothing here reaches `~/.standup`.
+
+#[path = "support/home.rs"]
+mod fake_home;
+#[path = "support/pyjson.rs"]
+mod pyjson;
+#[path = "support/repos.rs"]
+mod repos;
+#[path = "support/sessions.rs"]
+mod sessions;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -192,7 +201,7 @@ fn a_derivation_declines_a_row_it_cannot_encode() {
 
 /// No cache at all is a supported state: values come back the same, and
 /// nothing is said about it. (The CLI half — identical stdout, empty stderr —
-/// is owed by the `cli` port.)
+/// is `a_root_that_cannot_be_written_answers_the_same_through_the_cli`.)
 #[test]
 fn a_root_that_cannot_be_written_falls_back_to_a_null_cache() {
     let h = home();
@@ -386,8 +395,8 @@ fn sample(spec: &Derivation) -> Value {
 }
 
 /// Every declaration serves byte-for-byte the value it computed, warm, cold
-/// and with the cache deleted. (Python runs this over seven CLI views; the
-/// view-level parametrisation is owed by the `cli` port.)
+/// and with the cache deleted. (Python runs this over seven CLI views; that
+/// parametrisation is `every_view_is_byte_identical_warm_cold_and_deleted`.)
 #[test]
 fn every_declaration_is_byte_identical_warm_cold_and_deleted() {
     let h = home();
@@ -549,4 +558,111 @@ fn an_unreadable_row_costs_a_recompute() {
     drop(conn);
     let mut c = cache::open_cache_at(&h.db);
     assert_eq!(c.derive_value(&cache::LOGS, "u1", Some(&stamp), || json!({"ok": true})), json!({"ok": true}));
+}
+
+// --- the CLI halves (Python drives the contract through `cli.main`) ---------
+
+/// `test_cache_protocol.py`'s `universe` fixture: one Repo Entry that
+/// exercises all four derivations — a Session with edits and a captured
+/// commit (`sessions`, `logs`), a commit no Session captured so attribution
+/// asks git for its files (`commit_files`), tool calls to detect over
+/// (`loops`), and a subagent transcript, whose `logs` row is the one keyed on
+/// something the Session sweep never enumerates.
+fn cli_universe() -> (repos::Scratch, fake_home::FakeHome) {
+    let scratch = repos::Scratch::new();
+    let home = fake_home::FakeHome::new();
+    let repo = scratch.repo("tt", repos::RepoOpts::remote());
+    repo.write("alpha.py", "print('one')\n");
+    let sha = repo.commit("Add alpha");
+    repo.push();
+    repo.write("beta.py", "print('two')\n");
+    repo.commit("Add beta by hand");
+    repo.write("alpha.py", "print('one, changed')\n");
+    let parent = sessions::fixture_session_with(
+        &repo.p(),
+        sessions::FixtureOpts::new().sha(sha).start(sessions::an_hour_ago()),
+    );
+    parent.save(&home.projects_dir());
+    sessions::SessionLog::new(
+        sessions::SessionOpts::new().session_id("a1").cwd(repo.p()).sidechain(true).start(sessions::an_hour_ago()),
+    )
+    .turn("delegated")
+    .save_subagent(&home.projects_dir(), &parent);
+    (scratch, home)
+}
+
+/// `cli.main([*argv, "--projects-dir", projects])` → (stdout, stderr).
+fn cli_run(env: &standup::cli::Env, projects: &Path, argv: &[&str]) -> (String, String) {
+    let mut full: Vec<String> = argv.iter().map(|a| a.to_string()).collect();
+    full.extend(["--projects-dir".to_string(), projects.to_string_lossy().into_owned()]);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = standup::cli::run(&full, env, &mut out, &mut err);
+    let (out, err) = (String::from_utf8(out).unwrap(), String::from_utf8(err).unwrap());
+    assert_eq!(code, 0, "{argv:?}: {err}");
+    (out, err)
+}
+
+const VIEWS: &[&[&str]] = &[
+    &[],                                // the Triage Inbox overview
+    &["-a"],                            // the retrospective
+    &["tt"],                            // the drill-down
+    &["tt", "diff", "-P"],              // the Attributed Diff
+    &["cost", "-s", "30d", "-P"],
+    &["cost", "tt", "-s", "30d", "-P"],
+    &["session", "1a2b3c4d", "-P"],
+];
+
+/// No cache at all is a supported state: the CLI answers the same, and never
+/// says a word about it.
+#[test]
+fn a_root_that_cannot_be_written_answers_the_same_through_the_cli() {
+    let (_scratch, home) = cli_universe();
+    let env = standup::cli::Env::for_home(home.path());
+    let (with_cache, _) = cli_run(&env, &home.projects_dir(), &[]);
+
+    let blocked = home.path().join("not-a-directory");
+    fs::write(&blocked, "").unwrap();
+    let mut blocked_env = env.clone();
+    blocked_env.cache_path = blocked.join("cache").join(cache::CACHE_FILE);
+    assert!(cache::open_cache_at(&blocked_env.cache_path).is_null());
+
+    let (without, err) = cli_run(&blocked_env, &home.projects_dir(), &[]);
+    assert_eq!(without, with_cache);
+    assert_eq!(err, "");
+}
+
+/// Every view prints the same bytes cold, warm and with the cache deleted.
+#[test]
+fn every_view_is_byte_identical_warm_cold_and_deleted() {
+    for argv in VIEWS {
+        let (_scratch, home) = cli_universe();
+        let env = standup::cli::Env::for_home(home.path()); // width 100: Python's COLUMNS=100
+        let cache_dir = env.cache_path.parent().unwrap().to_path_buf();
+
+        let (cold, _) = cli_run(&env, &home.projects_dir(), argv);
+        assert!(cache_dir.is_dir(), "{argv:?}: the first run should have written a cache");
+        let (warm, _) = cli_run(&env, &home.projects_dir(), argv);
+        fs::remove_dir_all(&cache_dir).unwrap();
+        let (deleted, _) = cli_run(&env, &home.projects_dir(), argv);
+
+        assert_eq!(cold, warm, "{argv:?}");
+        assert_eq!(cold, deleted, "{argv:?}");
+    }
+}
+
+/// The guard on the views above: a derivation no view exercises is a
+/// derivation nothing proves the accelerator's contract for.
+#[test]
+fn the_views_above_cover_every_declaration() {
+    let (_scratch, home) = cli_universe();
+    let env = standup::cli::Env::for_home(home.path());
+    for argv in VIEWS {
+        cli_run(&env, &home.projects_dir(), argv);
+    }
+    let empty: Vec<&str> = cache::DERIVED
+        .iter()
+        .filter(|s| rows(&env.cache_path, s.kind, s.key_column).is_empty())
+        .map(|s| s.kind)
+        .collect();
+    assert_eq!(empty, Vec::<&str>::new());
 }

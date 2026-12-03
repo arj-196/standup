@@ -433,7 +433,7 @@ pub fn attach_audit_overhead_in(projects: &mut [ProjectCost], store: &Store) {
 /// Python's built-in `sum()` over floats: Neumaier-compensated since 3.12, so
 /// a plain fold can differ in the last bit. Starts from int `0`, which adds
 /// nothing. (Private twin of `loops`'.)
-fn py_sum(xs: impl IntoIterator<Item = f64>) -> f64 {
+pub(crate) fn py_sum(xs: impl IntoIterator<Item = f64>) -> f64 {
     let mut total = 0.0_f64;
     let mut comp = 0.0_f64;
     for x in xs {

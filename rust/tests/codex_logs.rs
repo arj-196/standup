@@ -465,9 +465,49 @@ fn the_reader_reads_codexs_turn_edges_as_activity() {
 
 // --- the views, over both agents at once -----------------------------------
 
+/// One Scan Universe from two roots: a Claude Code Session and a Codex one in
+/// the same repo both claim their files, and the Codex one wears the `codex`
+/// tag where it is named.
 #[test]
-#[ignore = "needs cli"]
-fn the_inbox_shows_a_codex_session_tagged() {}
+fn the_inbox_shows_a_codex_session_tagged() {
+    let scratch = repos::Scratch::new();
+    let home = FakeHome::new();
+    let repo = scratch.repo("tt", repos::RepoOpts::default());
+    repo.write("alpha.py", "print('one')\n");
+    repo.write("beta.py", "print('two')\n");
+    repo.commit("Add both");
+    repo.write("alpha.py", "print('one, changed')\n");
+    repo.write("beta.py", "print('two, changed')\n");
+    // both builders' Python default: an hour ago
+    sessions::SessionLog::new(sessions::SessionOpts::new().cwd(repo.p()).start(sessions::an_hour_ago()))
+        .prompt("claude here")
+        .edit(&format!("{}/alpha.py", repo.p()))
+        .save(&home.projects_dir());
+    CodexLog::new(CodexOpts::new().cwd(repo.p()).start(codex_sessions::an_hour_ago()))
+        .prompt("codex here")
+        .patch("beta.py", "a", "b")
+        .save(&home.codex_dir());
+
+    let env = standup::cli::Env::for_home(home.path());
+    let argv: Vec<String> = [
+        "--projects-dir",
+        &home.projects_dir().to_string_lossy(),
+        "--codex-dir",
+        &home.codex_dir().to_string_lossy(),
+        "tt",
+    ]
+    .iter()
+    .map(|a| a.to_string())
+    .collect();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(standup::cli::run(&argv, &env, &mut out, &mut err), 0, "{}", String::from_utf8_lossy(&err));
+    let out = String::from_utf8(out).unwrap();
+
+    let claude_line = out.lines().find(|l| l.contains("claude here")).unwrap();
+    let codex_line = out.lines().find(|l| l.contains("codex here")).unwrap();
+    assert!(codex_line.contains("~ \"codex here\"  codex")); // the tag follows the title
+    assert!(!claude_line.split("\"claude here\"").nth(1).unwrap().contains("claude")); // no tag
+}
 
 #[test]
 fn the_cost_view_prices_both_agents_from_one_rate_card() {

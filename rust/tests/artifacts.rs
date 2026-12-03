@@ -12,6 +12,13 @@
 //! test marked `RE-RUN (wave B)` must be re-pointed at the real kinds; those
 //! marked `PARTIAL` also drop a rendering assertion that needs wave C/D.
 
+#[path = "support/pyjson.rs"]
+mod pyjson;
+#[path = "support/repos.rs"]
+mod repos;
+#[path = "support/sessions.rs"]
+mod sessions;
+
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -412,6 +419,38 @@ fn test_the_inbox_prunes_both_kinds_of_artifact() {
     assert!(load_audit(&audits, "dead").is_none());
 }
 
+/// The `cli` half of the case above, as Python drives it: one
+/// `standup --projects-dir … -j` run over a real Session log prunes the
+/// Briefs *and* the Audits of logs that are gone.
+#[test]
+fn test_the_inbox_prunes_both_kinds_of_artifact_through_the_cli() {
+    let home = Home::new();
+    let scratch = repos::Scratch::new();
+    let repo = scratch.repo("tt", repos::RepoOpts::default());
+    let projects = home.path().join(".claude").join("projects");
+    let log = sessions::fixture_session_with(
+        &repo.p(),
+        sessions::FixtureOpts::new().start(sessions::an_hour_ago()),
+    )
+    .save(&projects);
+    let live = log.file_stem().unwrap().to_str().unwrap().to_string();
+    let (briefs, audits) = (home.briefs(), home.audits());
+    for sid in [live.as_str(), "dead"] {
+        save_brief(&briefs, &brief(sid, py_now()));
+        save_audit(&audits, &audit(sid, py_now()));
+    }
+
+    let env = standup::cli::Env::for_home(home.path());
+    let argv: Vec<String> = vec!["--projects-dir".into(), projects.to_string_lossy().into_owned(), "-j".into()];
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    assert_eq!(standup::cli::run(&argv, &env, &mut out, &mut err), 0, "{}", String::from_utf8_lossy(&err));
+
+    assert!(standup::brief::load_one_in(&briefs, &live).is_some());
+    assert!(standup::audit::load_one_in(&audits, &live).is_some());
+    assert!(standup::brief::load_one_in(&briefs, "dead").is_none());
+    assert!(standup::audit::load_one_in(&audits, "dead").is_none());
+}
+
 // ── one tolerance behind both the debounce and the hedge ───────────────────
 
 /// The debounce and the hedge are the same number, so the window where the
@@ -523,9 +562,35 @@ fn test_a_saved_audit_reads_back_with_its_itemised_overhead() {
     assert_eq!(labels, ["loop-expert", "concluder"]);
 }
 
-// test_both_artifacts_render_as_marked_claims: NOT PORTED — every assertion is
-// about rendered text (`transcript.render_transcript`, `cli._render_audit`,
-// `termout`), wave C/D. Port it with those modules.
+/// Neither is a derived fact, so both wear the `~` idiom and say when they are
+/// only a status, not a conclusion (CONTEXT.md → Session Brief, Audit). The
+/// `cli::render_audit` half; the Transcript half of the Python case is
+/// `rust/tests/transcript.rs`' (its `brief · in-progress` header assertions).
+#[test]
+fn test_both_artifacts_render_as_marked_claims() {
+    let home = Home::new();
+    let generated = py_now();
+    let log = home.log_written_at(generated);
+    let sid = log.file_stem().unwrap().to_str().unwrap().to_string();
+    let mut a = audit(&sid, generated);
+    a.target_title = Some("Teach the inbox to read".into());
+    a.siblings_considered = 3;
+    a.body = "## Verdict\nMostly scriptable.".into();
+    a.overhead = vec![json!({"label": "concluder", "model": "claude-opus-5",
+                             "usage": {"input_tokens": 400, "output_tokens": 600}})
+        .as_object()
+        .unwrap()
+        .clone()];
+    save_audit(&home.audits(), &a);
+
+    let real = standup::audit::load_one_in(&home.audits(), &sid).unwrap();
+    let audit_text = standup::cli::render_audit(&real, &standup::termout::Style::new(false), 100);
+
+    let date = generated.date_naive().format("%Y-%m-%d").to_string();
+    assert!(audit_text.contains(&format!("~ audit · {date}")));
+    assert!(audit_text.contains("3 siblings considered"));
+    assert!(audit_text.contains("concluder $")); // itemised overhead
+}
 
 /// One `~`-claim renderer, three surfaces (ADR 0003 § the shared model).
 /// PARTIAL + RE-RUN (wave B/C): Python renders the inbox line, Transcript and
@@ -548,6 +613,14 @@ fn test_every_surface_hedges_a_stale_claim_in_the_same_words() {
     stamp_staleness(Some(&mut a), Some(&log));
 
     assert!(b.stale && a.stale);
+    // the `audit` view's half: it marks the claim and hedges it in the roomy
+    // spelling a rule has space for (the inbox and Transcript halves are
+    // `render.rs`' and `transcript.rs`')
+    let mut real = standup::audit::load_one_in(&home.audits(), &sid).unwrap();
+    stamp_staleness(Some(&mut real), Some(&log));
+    let audit_text = standup::cli::render_audit(&real, &standup::termout::Style::new(false), 100);
+    assert!(audit_text.contains(standup::termout::CLAIM));
+    assert!(audit_text.contains(standup::termout::STALE_LONG));
     // never un-stales: a fresh log does not clear it
     let fresh_log = home.log_written_at(generated);
     stamp_staleness(Some(&mut b), Some(&fresh_log));

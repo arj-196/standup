@@ -86,17 +86,63 @@ fn commit_at(r: &repos::ScratchRepo, subject: &str) -> Commit {
 // tests/test_inbox_cache.py — the cases that need `cli` stay as placeholders
 // ---------------------------------------------------------------------------
 
-#[test]
-#[ignore = "needs cli (and universe, render): the byte-identical inbox output"]
-fn the_inbox_is_byte_identical_warm_cold_and_deleted_overview() {}
+/// `test_inbox_cache.py`'s `one_repo_inbox`: a pushed commit (Done), an
+/// unpushed one, and uncommitted dirt a Session claims.
+fn inbox_for_cli() -> (Scratch, FakeHome) {
+    let scratch = Scratch::new();
+    let home = FakeHome::new();
+    let repo = scratch.repo("tt", RepoOpts::remote());
+    repo.write("alpha.py", "print('one')\n");
+    let sha = repo.commit("Add alpha");
+    repo.push();
+    repo.write("beta.py", "print('two')\n");
+    repo.commit("Add beta");
+    repo.write("alpha.py", "print('one, changed')\n");
+    fixture_session_with(&repo.p(), FixtureOpts::new().sha(sha).start(an_hour_ago())).save(&home.projects_dir());
+    (scratch, home)
+}
+
+/// The Derived Cache is a pure accelerator (ADR 0001 § the Derived Cache):
+/// the Triage Inbox prints the same bytes whether the cache is warm, cold, or
+/// deleted — pinned at the seam a user reads, `cli::run`'s output.
+fn assert_inbox_byte_identical_warm_cold_and_deleted(argv: &[&str]) {
+    let (_scratch, home) = inbox_for_cli();
+    let env = standup::cli::Env::for_home(home.path());
+    let cache_dir = env.cache_path.parent().unwrap().to_path_buf();
+    let projects = home.projects_dir().to_string_lossy().into_owned();
+    let mut full: Vec<String> = vec!["--projects-dir".into(), projects];
+    full.extend(argv.iter().map(|a| a.to_string()));
+    let run = || {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        assert_eq!(standup::cli::run(&full, &env, &mut out, &mut err), 0, "{}", String::from_utf8_lossy(&err));
+        String::from_utf8(out).unwrap()
+    };
+
+    let cold = run();
+    assert!(cache_dir.is_dir(), "the first run should have written a cache");
+    let warm = run();
+    fs::remove_dir_all(&cache_dir).unwrap();
+    let deleted = run();
+
+    assert_eq!(cold, warm);
+    assert_eq!(cold, deleted);
+    assert!(cold.contains("tt"));
+}
 
 #[test]
-#[ignore = "needs cli (and universe, render): the byte-identical inbox output"]
-fn the_inbox_is_byte_identical_warm_cold_and_deleted_retrospective() {}
+fn the_inbox_is_byte_identical_warm_cold_and_deleted_overview() {
+    assert_inbox_byte_identical_warm_cold_and_deleted(&[]);
+}
 
 #[test]
-#[ignore = "needs cli (and universe, render): the byte-identical inbox output"]
-fn the_inbox_is_byte_identical_warm_cold_and_deleted_drill_down() {}
+fn the_inbox_is_byte_identical_warm_cold_and_deleted_retrospective() {
+    assert_inbox_byte_identical_warm_cold_and_deleted(&["-a"]);
+}
+
+#[test]
+fn the_inbox_is_byte_identical_warm_cold_and_deleted_drill_down() {
+    assert_inbox_byte_identical_warm_cold_and_deleted(&["tt"]);
+}
 
 /// `one_repo_inbox`: a pushed commit (Done), an unpushed one, and uncommitted
 /// dirt a Session claims — plus a hand-edited file no Session did.
