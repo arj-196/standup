@@ -24,6 +24,8 @@ mod codex_sessions;
 mod home;
 #[path = "support/pyjson.rs"]
 mod pyjson;
+#[path = "support/sessions.rs"]
+mod sessions;
 
 use std::collections::HashSet;
 use std::fs;
@@ -37,6 +39,7 @@ use standup::logs::{self, LineReader, Roots};
 use standup::rates;
 use standup::termout::Style;
 use standup::transcript;
+use standup::{cost, universe};
 
 use codex_sessions::{fixture_codex_session, CodexLog, CodexOpts, TurnOpts, MODEL};
 use home::FakeHome;
@@ -286,15 +289,15 @@ fn archived_rollouts_are_sessions_too() {
 // --- the line reader, as the Watch and the Transcript use it -----------------
 
 #[test]
-#[ignore = "needs universe, watchstream"]
+#[ignore = "needs watchstream"]
 fn the_shell_call_carries_its_command_and_its_exit_status() {}
 
 #[test]
-#[ignore = "needs universe, watchstream"]
+#[ignore = "needs watchstream"]
 fn a_patch_is_a_file_event_in_the_watch() {}
 
 #[test]
-#[ignore = "needs universe, watchstream"]
+#[ignore = "needs watchstream"]
 fn the_activity_state_reads_codexs_turn_edges() {}
 
 /// The reader half of `the_shell_call_carries_its_command_and_its_exit_status`:
@@ -360,12 +363,34 @@ fn the_reader_reads_codexs_turn_edges_as_activity() {
 // --- the views, over both agents at once -----------------------------------
 
 #[test]
-#[ignore = "needs cli, universe, claude dialect"]
+#[ignore = "needs cli"]
 fn the_inbox_shows_a_codex_session_tagged() {}
 
 #[test]
-#[ignore = "needs cost, claude dialect"]
-fn the_cost_view_prices_both_agents_from_one_rate_card() {}
+fn the_cost_view_prices_both_agents_from_one_rate_card() {
+    let home = FakeHome::new();
+    let claude = sessions::SessionLog::new(sessions::SessionOpts::new().cwd("/tmp/tt")).prompt("a").turn("b");
+    claude.save(&home.projects_dir());
+    let codex = fixture_codex_session("/tmp/tt");
+    codex.save(&home.codex_dir());
+
+    let roots = Roots { claude: Some(home.projects_dir()), codex: Some(home.codex_dir()) };
+    // `cli._EPOCH`: `datetime.min` in UTC, the window of `--since all`
+    let costs = cost::scan_session_costs(&roots, chrono::DateTime::<Utc>::MIN_UTC, &mut NullCache);
+
+    let mut agents: Vec<&str> = costs.iter().map(|sc| sc.session.agent.as_str()).collect();
+    agents.sort();
+    assert_eq!(agents, ["claude", "codex"]);
+    let codex_cost = costs.iter().find(|sc| sc.session.agent == "codex").unwrap();
+    let expected: f64 = codex
+        .usages
+        .iter()
+        .map(|(m, u)| rates::turn_cost(Some(m), u.as_object().unwrap()).unwrap())
+        .sum();
+    assert!(approx(codex_cost.cost(), expected));
+    assert_eq!(codex_cost.dominant_model(), Some(MODEL));
+    assert_eq!(codex_cost.title(), "teach the inbox to read a rollout");
+}
 
 /// Prompts, the agent's prose under a `codex` rule, tool one-liners through
 /// the shared renderer, and the per-turn cost — with the usage read off the
@@ -439,12 +464,30 @@ fn a_codex_row_survives_the_prune_and_is_served_warm() {
 }
 
 #[test]
-#[ignore = "needs universe"]
-fn a_universe_with_only_a_codex_root_opens() {}
+fn a_universe_with_only_a_codex_root_opens() {
+    let home = FakeHome::new();
+    fixture_codex_session("/tmp/tt").save(&home.codex_dir());
+    let u = universe::open_universe_at(
+        Some(&home.path().join("no-claude")),
+        Some(&home.codex_dir()),
+        &home.cache_path(),
+    )
+    .unwrap();
+    assert_eq!(u.sessions().iter().map(|s| s.agent.as_str()).collect::<Vec<_>>(), ["codex"]);
+}
 
 #[test]
-#[ignore = "needs universe"]
-fn no_root_at_all_is_one_named_failure() {}
+fn no_root_at_all_is_one_named_failure() {
+    let tmp = tempfile::tempdir().unwrap();
+    let err = universe::open_universe_at(
+        Some(&tmp.path().join("nowhere")),
+        Some(&tmp.path().join("nor-here")),
+        &tmp.path().join("cache.db"),
+    )
+    .err()
+    .expect("no root at all must fail");
+    assert!(err.0.contains("no Claude Code logs found") && err.0.contains("Codex"), "{err}");
+}
 
 // --- extra: parity with CPython on an edge-case rollout ---------------------
 
