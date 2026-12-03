@@ -247,17 +247,10 @@ fn a_binary_file_is_left_out_of_the_file_list() {
 #[ignore = "needs watchstream (WatchStream, _line_diff): wave E"]
 fn a_dirty_files_delta_keeps_its_dashes_too() {}
 
-#[test]
-#[ignore = "needs diffrows::file_summary: wave C"]
-fn the_file_summary_line_is_composed_once() {}
-
-#[test]
-#[ignore = "needs diffrows::file_summary: wave C"]
-fn the_file_summary_pads_the_path_column_to_a_width() {}
-
-#[test]
-#[ignore = "needs diffrows::file_summary: wave C"]
-fn the_file_summary_carries_a_note_instead_of_counts() {}
+// `the_file_summary_line_is_composed_once`,
+// `the_file_summary_pads_the_path_column_to_a_width` and
+// `the_file_summary_carries_a_note_instead_of_counts` are ported, same names
+// and asserted values, in `rust/tests/diffrows.rs`.
 
 #[test]
 #[ignore = "needs diffrows, diffview, watchui: waves C and E"]
