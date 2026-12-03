@@ -147,6 +147,15 @@ class SessionLog:
         return self._assistant([{"type": "text", "text": text}], model, usage,
                                stop_reason="tool_use" if mid_turn else "end_turn")
 
+    def thinking(self, thought: str, text: str = "Working on it.", *,
+                 model: str = MODEL, usage: dict | None = None) -> "SessionLog":
+        """An assistant turn that opens on a hidden `thinking` block before its
+        prose — what `standup session --thinking` reveals and every other
+        reading leaves out."""
+        return self._assistant([{"type": "thinking", "thinking": thought,
+                                 "signature": "sig"},
+                                {"type": "text", "text": text}], model, usage)
+
     def interrupt(self, *, shutdown: bool = False, tagged: bool = False,
                   text: str = "[Request interrupted by user]") -> "SessionLog":
         """The user line Claude Code writes when a turn is cut short: Esc, the
