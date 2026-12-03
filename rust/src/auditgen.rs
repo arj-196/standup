@@ -25,9 +25,10 @@
 //! Rust shape: the durable root is a parameter ([`generate_in`] takes it)
 //! where Python rebinds `artifacts.ROOT` in tests; it roots both the Brief
 //! store (read for objectives) and the Audit store (written). Without an
-//! injected transport the fan-out runs through `llmpass::agent_sdk`, which is
-//! not yet ported (docs/rust-port-plan.md § 8 D1): a real run fails at the
-//! first Expert with that message, as an [`AuditError`], and stores nothing.
+//! injected transport the fan-out runs through `llmpass::agent_sdk`, which
+//! speaks the Agent SDK's stream-json wire protocol to `claude` on PATH
+//! (ADR 0003 § the LLM-pass seam); a pass that fails surfaces as an
+//! [`AuditError`] and stores nothing.
 
 use std::collections::HashSet;
 use std::fmt;

@@ -192,7 +192,7 @@ Exit: both harness layers run; Rust binary prints a version.
 ### Phase 3 — LLM passes
 
 - [x] Wave D generators and `install` ticked
-- [ ] § 8 D1 resolved and recorded in ADR 0003 § the LLM-pass seam
+- [x] § 8 D1 resolved and recorded in ADR 0003 § the LLM-pass seam
 - [x] Brief written by Rust is read by Python and the reverse; same for Audits
 - [ ] `_brief` hidden entry point works from the Stop hook; stays out of `-h`
 - [ ] One real `standup audit` and one real brief generation run by Arj (paid; *ask* first)
@@ -272,3 +272,4 @@ _(one line per ticked box: date, box, verify command, result)_
 - 2026-12-03 Phase 3: Brief and Audit files byte-identical in both directions (`cargo test --test brief --test audit --test auditgen`). OPEN: § 8 D1 (Agent SDK transport is a stub: a real `standup-rs audit` fails with a named error), `_brief` not yet exercised from a real Stop hook, the paid real runs.
 - 2026-12-03 Phase 4: `cargo test --test watch_manual --test watch_render` → 61 + 11 on `TestBackend` (keys, markings, no-pause, staleness bound, selection band in the lane only). Real-terminal smoke on a pty over the `mixed-with-worktrees` fixture: Rust and Python print the same parting snapshot. OPEN: layout vs the redesign specs (not checked against the design project), Arj's side-by-side sign-off.
 - 2026-12-03 Full suite at this point: `cargo test` → 743 passed, 0 failed, 0 ignored; `cargo clippy --all-targets -- -D warnings` clean; `uv run pytest -q` → 339 passed; ADR citation check → empty diff.
+- 2026-12-03 § 8 D1 decided by Arj: port the wire protocol, no Python shim. `cargo test --test llmpass_sdk` → 17 passed against a fake `claude` script; argv, env and stdin lines byte-identical to a capture of the Python SDK 0.2.128. Recorded in ADR 0003 § the LLM-pass seam. OPEN (Arj to decide): the SDK sends no tool-disabling flag for `allowed_tools=[]`, so neither side turns tools off on the wire; Rust mirrors Python. No real `claude` run has been made yet (paid; ask first).
