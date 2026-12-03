@@ -252,9 +252,35 @@ fn a_dirty_files_delta_keeps_its_dashes_too() {}
 // `the_file_summary_carries_a_note_instead_of_counts` are ported, same names
 // and asserted values, in `rust/tests/diffrows.rs`.
 
+/// The Watch's commit file list and the Attributed Diff's `--stat` line are
+/// the same statement about the same file, so they are one composition. Only
+/// each surface's own gutter may differ (ADR 0004 § the stream/UI
+/// boundary). The `diffview` half; the Watch half is
+/// [`both_diff_surfaces_render_the_same_file_summary_watch_half`].
 #[test]
-#[ignore = "needs diffrows, diffview, watchui: waves C and E"]
-fn both_diff_surfaces_render_the_same_file_summary() {}
+fn both_diff_surfaces_render_the_same_file_summary() {
+    use standup::diffrows;
+    use standup::diffview::{file_line, FileBlock, HunkBlock};
+    use standup::fragments::Verdict;
+    use standup::theme::{Depth, Theme};
+
+    let t = Theme::new(false, Some(Depth::Truecolor));
+    let pad = "src/a.py".len() as i64 + 2; // the Watch's own rule for a one-file list
+    let summary = diffrows::file_summary(&t, "src/a.py", "modify", 2, 1, pad, None);
+
+    let mut hunk = Hunk::new(1, 1);
+    hunk.rows = vec![Row::new('-', "three", 1), Row::new('+', "one", 1), Row::new('+', "two", 2)];
+    let mut fb = FileBlock::new("", "src/a.py", "modify", "");
+    // Python passes `verdict=None`; the line never reads it
+    fb.blocks = vec![HunkBlock { hunk, verdict: Verdict::new("likely", vec![], false) }];
+    let static_line = file_line(&t, &fb, false, pad);
+
+    assert!(static_line.plain().ends_with(summary.plain()));
+}
+
+#[test]
+#[ignore = "needs watchui (EventWidget._commit_body): wave E"]
+fn both_diff_surfaces_render_the_same_file_summary_watch_half() {}
 
 // --- edge cases, each verified against the Python module ---------------------
 
