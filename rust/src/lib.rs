@@ -6,17 +6,18 @@
 //! (docs/rust-port-plan.md § 6).
 
 pub mod cli;
+pub mod clock;
 
 // Wave A — no internal imports
-// pub mod models;
-// pub mod rates;
-// pub mod handles;
-// pub mod termout;
-// pub mod toolcalls;
-// pub mod unidiff;
-// pub mod theme;
-// pub mod artifacts;
-// pub mod llmpass;
+pub mod models;
+pub mod rates;
+pub mod handles;
+pub mod termout;
+pub mod toolcalls;
+pub mod unidiff;
+pub mod theme;
+pub mod artifacts;
+pub mod llmpass;
 
 // Wave B — readers
 // pub mod cache;
