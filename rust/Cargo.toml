@@ -14,8 +14,10 @@ path = "src/main.rs"
 [dependencies]
 chrono = "=0.4.45"
 clap = { version = "=4.6.10", features = ["derive"] }
+crossterm = "=0.29.0"
 flate2 = "=1.1.11"
 indexmap = { version = "=2.14.2", features = ["serde"] }
+ratatui = "=0.30.2"
 regex = "=1.13.2"
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 serde = { version = "=1.0.229", features = ["derive"] }
