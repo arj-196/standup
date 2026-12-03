@@ -144,18 +144,18 @@ Lines are Python lines. Tick when unit tests and, where listed, parity pass.
 ### Wave C — joins and views
 
 - [x] `join` (135). Verify: `test_inbox_cache.py`
-- [ ] `universe` (321) — **Scan Universe**. Verify: `test_universe.py` (15)
-- [ ] `cost` (299). Verify: `test_cost.py` (14), `test_cost_golden.py` (4)
-- [ ] `transcript` (327). Verify: `test_transcript.py` (2)
-- [ ] `render` (464) — inbox and drill-down. Verify: parity `inbox`
+- [x] `universe` (321) — **Scan Universe**. Verify: `test_universe.py` (15)
+- [x] `cost` (299). Verify: `test_cost.py` (14), `test_cost_golden.py` (4)
+- [x] `transcript` (327). Verify: `test_transcript.py` (2)
+- [x] `render` (464) — inbox and drill-down. Verify: parity `inbox`
 - [x] `diffrows` (238) — shared diff row shape. Verify: `test_watch_render.py` row cases
-- [ ] `diffview` (580) — **Attributed Diff**. Verify: `test_attributed_diff.py` (8)
+- [x] `diffview` (580) — **Attributed Diff**. Verify: `test_attributed_diff.py` (8)
 
 ### Wave D — CLI and generators
 
 - [ ] `cli` (1,040) — dispatch, `<repo> <view>` rewrite, pager, `--json`. Verify: `test_cli_grammar.py` (7), `test_json_payload.py` (4), parity `help`
-- [ ] `briefgen` (209), `auditgen` (252). Verify: `test_generation.py` (14)
-- [ ] `install` (105) — Stop hook install and doctor check. Verify: unit test against a fake `~/.claude/settings.json`
+- [x] `briefgen` (209), `auditgen` (252). Verify: `test_generation.py` (14)
+- [x] `install` (105) — Stop hook install and doctor check. Verify: unit test against a fake `~/.claude/settings.json`
 
 ### Wave E — the Watch
 
@@ -230,7 +230,7 @@ Exit: both harness layers run; Rust binary prints a version.
 
 _(empty — fill as decisions are made; a test dropped without a line here is a bug)_
 
-- `test_artifacts.py::test_both_artifacts_render_as_marked_claims` is not in `rust/tests/artifacts.rs`: every assertion is about rendered text; it is owed by the `transcript`/`render`/`cli` ports, not dropped.
+- `test_artifacts.py::test_both_artifacts_render_as_marked_claims` is not in `rust/tests/artifacts.rs`: every assertion is about rendered text; its Transcript half lives in `rust/tests/transcript.rs`; the `audit` view half is owed by the `cli` port, not dropped.
 - `test_module_surfaces.py` (2) checks Python import surfaces; replace with Rust `pub` visibility review rather than a 1:1 port.
 
 ## 10. Known traps
@@ -258,3 +258,8 @@ _(one line per ticked box: date, box, verify command, result)_
 - 2026-12-03 `gitstate` `cargo test --test gitstate --test harness_repos` → 21 + 5 passed. `Commit` carries `utc_offset_secs` so `--json` can print git's own offset.
 - 2026-12-03 wave B (`cache`, `logs`, `claude_logs`, `codex_logs`, `fragments`, `loops`, `brief`, `audit`, support twins `sessions`/`codex_sessions`/`repos`/`llm`/`home`/`pyjson`) `cargo test && cargo clippy --all-targets -- -D warnings` → all green. Brief/Audit files byte-identical to Python's in both directions; 16 builder goldens byte-identical. `codex_logs` keeps 10 `#[ignore]`d cases owed by `transcript`/`universe`/`cost`/`cli`/`watchstream`. Rust cache file: `~/.standup/cache/cache-rs.db`.
 - 2026-12-03 `join` `cargo test --test join` → 10 passed, 3 ignored (the byte-identical inbox cases, owed by `cli`). `diffrows` `cargo test --test diffrows` → 16 passed.
+- 2026-12-03 `transcript` `cargo test --test transcript` → 27 passed; port agent also matched Python byte for byte on 90 `session-*` corpus variants via a scratch driver.
+- 2026-12-03 `universe`, `cost` `cargo test --test universe --test cost` → 19 + 19 passed; cost data equals Python `--json` on 6 fixture homes.
+- 2026-12-03 `diffview` `cargo test --test diffview` → 15 passed; NO_COLOR byte-identical on the 22 non-error `diff-*` cases (scratch driver). Colour downgrade (truecolor → 256 → 16) ported from rich.
+- 2026-12-03 `render` `cargo test --test render` → 33 passed; 276/276 inbox/drill/cost variants match Python (scratch driver; coloured `cost` needs cli's no-trailing-newline pager write).
+- 2026-12-03 `briefgen`, `auditgen`, `install` `cargo test --test briefgen --test auditgen --test install` → 17 + 9 + 9 passed. Stored Audit and every pass prompt byte-identical to Python. Real `audit` fails cleanly until § 8 D1.
