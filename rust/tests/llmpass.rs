@@ -12,8 +12,8 @@
 //! * no transport failure escapes wearing the transport's own error type.
 //!
 //! No test here spawns `claude` or touches the network: every pass goes
-//! through `FakeLLM`, or through the unported Agent SDK transport, which fails
-//! without spawning anything.
+//! through `FakeLLM` or another injected transport. The Agent SDK transport's
+//! wire protocol is tested against a fake `claude` in `tests/llmpass_sdk.rs`.
 
 #[path = "support/llm.rs"]
 mod llm;
@@ -233,18 +233,10 @@ fn a_closure_is_a_transport() {
     assert_eq!(*calls.lock().unwrap(), 1);
 }
 
-/// A fan-out with no injected transport goes to the Agent SDK, which is not
-/// ported yet (plan § 8 D1): it fails as a pass, named by its label, and
-/// spawns nothing.
-#[test]
-fn the_unported_agent_sdk_fails_as_a_pass() {
-    let err = llmpass::run_all(vec![pass_("loop-expert", "m")], None, |_| {}).unwrap_err();
-    assert_eq!(
-        err.0,
-        "loop-expert: the Agent SDK transport is not yet ported \
-         (ADR 0003 § the LLM-pass seam; plan § 8 D1)"
-    );
-}
+// A fan-out with no injected transport goes to the Agent SDK transport, which
+// now spawns the real `claude`, so no test here calls `run_all(…, None, …)`.
+// That transport is tested through `agent_sdk_with` against a fake `claude`,
+// failures named by their label included: see `tests/llmpass_sdk.rs`.
 
 /// The SDK prompt is instruction, blank line, evidence — or the instruction alone.
 #[test]

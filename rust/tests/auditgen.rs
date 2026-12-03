@@ -232,20 +232,30 @@ fn a_failed_pass_stores_no_audit() {
 
 // ── extra cases ────────────────────────────────────────────────────────────
 
-/// With no injected transport the fan-out reaches the Agent SDK transport,
-/// which is not yet ported (docs/rust-port-plan.md § 8 D1): the run fails at
-/// once with that message, never spawns `claude`, never hangs, stores nothing.
+/// A real run reaches the Agent SDK transport, which speaks the SDK's wire
+/// protocol to `claude` (ADR 0003 § the LLM-pass seam). Driven here against a
+/// fake `claude` that reads the handshake and exits 1 — never the real binary
+/// (the wire itself is pinned in `tests/llmpass_sdk.rs`): the run fails
+/// cleanly with the SDK's exit-code text, named by an Expert, never hangs,
+/// stores nothing.
 #[test]
-fn a_real_run_fails_cleanly_until_the_agent_sdk_is_ported() {
+fn a_real_run_whose_cli_fails_fails_cleanly() {
+    use std::os::unix::fs::PermissionsExt;
+
     let p = panel(&[]);
     let u = universe(&p.home);
     let mut landed = 0;
+    let bin = tempfile::TempDir::new().unwrap();
+    let claude = bin.path().join("claude");
+    fs::write(&claude, "#!/bin/sh\nIFS= read -r _\nexit 1\n").unwrap();
+    fs::set_permissions(&claude, fs::Permissions::from_mode(0o755)).unwrap();
+    let t = |pass: &standup::llmpass::Pass| standup::llmpass::agent_sdk_with(claude.as_os_str(), pass);
 
-    let err = generate_in(&p.home.standup_root(), &p.target, &u, |_| landed += 1, None).unwrap_err();
+    let err = generate_in(&p.home.standup_root(), &p.target, &u, |_| landed += 1, Some(&t)).unwrap_err();
 
     let msg = err.to_string();
     assert!(matches!(err, GenerateError::Audit(_)));
-    assert!(msg.contains("the Agent SDK transport is not yet ported"), "{msg}");
+    assert!(msg.contains("Command failed with exit code 1 (exit code: 1)"), "{msg}");
     assert!(["loop-expert", "llm-as-cpu", "prompt-structure", "recurrence"].iter().any(|l| msg.starts_with(l)), "{msg}");
     assert_eq!(landed, 0);
     assert!(audit::load_one_in(&audits(&p.home), &stem(&p.target)).is_none());

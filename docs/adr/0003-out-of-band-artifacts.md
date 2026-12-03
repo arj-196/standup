@@ -142,6 +142,38 @@ by the seam: a `Result`'s `usage` is what a Brief's `gen_usage` and an Audit's
   `setting_sources=[]`), which is what makes a panel's cost predictable. Pushing
   either onto the other transport would trade a verified property for a shorter
   module.
+- **The Rust port speaks the SDK's wire protocol itself** (`llmpass.rs`,
+  `agent_sdk_with`): no Rust SDK exists, so the one `query()` call is ported
+  from `claude-agent-sdk` 0.2.128 and tested line-for-line against what that
+  SDK sends to the same fake `claude` (`rust/tests/llmpass_sdk.rs`). On the
+  wire: argv `--output-format stream-json --verbose --system-prompt ""
+  --max-turns 1 --model <m> --setting-sources= --input-format stream-json`;
+  env inherited minus `CLAUDECODE`, plus `CLAUDE_CODE_ENTRYPOINT=sdk-py`,
+  `CLAUDE_AGENT_SDK_VERSION`, `PWD`; stderr inherited; stdin carries the
+  `initialize` control request (answered before anything else is sent), then
+  one `user` line, then closes at once; stdout is read to EOF, the last
+  `result` gives text and `usage`, a non-zero exit fails the pass with the
+  SDK's own error text. Bounds: the pass's timeout (kill and reap), and the
+  initialize handshake's `max(CLAUDE_CODE_STREAM_CLOSE_TIMEOUT, 60 s)`.
+  Deliberate differences: `claude` on PATH, not the SDK's bundled binary; no
+  `claude -v` version probe (as if `CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK` were
+  set — it only ever logs a warning); every abnormal end kills at once where
+  the SDK grants 5 s and SIGTERM first; hooks, permission callbacks and SDK
+  MCP servers are not ported, because this call registers none — control
+  requests from the CLI get the SDK's "nothing registered" refusals. Rejected:
+  **a Python shim for `audit` only** — it would keep a Python runtime and the
+  SDK as a dependency of the Rust binary for one subcommand, which is the
+  dependency the port exists to drop; the protocol is small, line-framed JSON,
+  and Python stays the referee through the captured wire.
+- **Open question (not decided by the user):** the SDK's `_build_command`
+  emits **no** flag for `allowed_tools=[]` — `--allowedTools` only for a
+  non-empty list, and the tool-disabling `--tools ""` only for `tools=[]`, a
+  different option the Python call leaves unset. So on the wire the bounds
+  above are `max_turns=1` and `setting_sources=[]`; the CLI's default tool set
+  stays available, which contradicts "states an Expert's bounds exactly …
+  `allowed_tools=[]`" above and "loses tool suppression" under Alternatives
+  considered. Rust mirrors Python's argv as-is (`// FINDING` in `llmpass.rs`);
+  whether to send `--tools ""` (in both) is the user's to decide.
 - **The fan-out is threads over blocking passes**, not an event loop the
   generator owns: `run_all` preserves the caller's order (the concluder's
   sections and the Overhead itemisation are read off it) and reports each pass as
@@ -281,7 +313,10 @@ prompt tweak.
   on a wrong prompt. A fake transport is asserted against the *Pass* — which
   Expert saw which evidence — which is the thing that can be wrong. The two
   transports are consequently the deliberately untested edge: one function each,
-  verified by hand against a real login on the dates above.
+  verified by hand against a real login on the dates above. The exception is the
+  Rust Agent SDK transport, which re-implements a protocol rather than calling a
+  library, so its wire *is* the behaviour: it is pinned against a fake `claude`
+  (§ the LLM-pass seam).
 - **A seam per artifact** (a Brief transport and an Audit transport) — the two
   rules that matter (empty result, timeout) would be written twice and drift, the
   way the two digests did.

@@ -28,14 +28,18 @@
 //! data: one variant per `except` arm of `_guard`). Python's `Result` keeps its
 //! name, so inside this file the std type is spelled `StdResult`.
 
+use std::collections::hash_map::RandomState;
+use std::collections::VecDeque;
+use std::ffi::OsStr;
 use std::fmt;
-use std::io::{self, Read, Write};
+use std::hash::{BuildHasher, Hasher};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
 use std::result::Result as StdResult;
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 
@@ -315,20 +319,19 @@ pub fn claude_cli(p: &Pass) -> StdResult<Result, TransportError> {
     Ok(Result { label: p.label.clone(), model: p.model.clone(), text, usage })
 }
 
-/// The Agent SDK transport is not ported: `claude-agent-sdk` has no Rust twin,
-/// and its wire protocol is an open decision (ADR 0003 § the LLM-pass seam;
-/// docs/rust-port-plan.md § 8 D1). Every call fails, so `run_all` without an
-/// injected transport fails as a pass, named by its label.
+/// The Claude Agent SDK transport — the programmatic face of `claude -p`,
+/// driving the same binary and inheriting the same login (ADR 0003 § the
+/// LLM-pass seam). One turn, no tools, no user settings: an Expert judges the
+/// evidence it was handed and nothing else, which is what keeps a panel's cost
+/// predictable.
 ///
-/// What it must do when ported: one turn, no tools, no user settings — an
-/// Expert judges the evidence it was handed and nothing else, which is what
-/// keeps a panel's cost predictable. The prompt it sends is
-/// [`agent_sdk_prompt`].
-pub fn agent_sdk(_p: &Pass) -> StdResult<Result, TransportError> {
-    Err(TransportError::Other(
-        "the Agent SDK transport is not yet ported (ADR 0003 § the LLM-pass seam; plan § 8 D1)"
-            .into(),
-    ))
+/// Python calls `claude_agent_sdk.query(prompt, ClaudeAgentOptions(model,
+/// max_turns=1, allowed_tools=[], setting_sources=[], cwd))` under
+/// `asyncio.wait_for(timeout)`. Rust has no SDK, so [`agent_sdk_with`] speaks
+/// the SDK's stream-json wire protocol to the binary directly, ported from
+/// `claude-agent-sdk` [`AGENT_SDK_VERSION`]; this is that call on `claude`.
+pub fn agent_sdk(p: &Pass) -> StdResult<Result, TransportError> {
+    agent_sdk_with(OsStr::new("claude"), p)
 }
 
 /// The one prompt the Agent SDK transport sends: instruction, a blank line,
@@ -339,6 +342,858 @@ pub fn agent_sdk_prompt(p: &Pass) -> String {
     } else {
         format!("{}\n\n{}", p.prompt, p.context)
     }
+}
+
+// ── the Agent SDK's wire protocol ──────────────────────────────────────────
+
+/// The `claude-agent-sdk` release whose wire protocol [`agent_sdk_with`]
+/// speaks, sent as `CLAUDE_AGENT_SDK_VERSION` exactly as that SDK sends it.
+pub const AGENT_SDK_VERSION: &str = "0.2.128";
+
+/// The SDK's `_DEFAULT_MAX_BUFFER_SIZE`: the longest stdout message it reads,
+/// counted in characters.
+const MAX_BUFFER_SIZE: usize = 1024 * 1024;
+
+/// The `query()` call of [`agent_sdk`], against `program` — `claude` in
+/// production, a fake in tests (ADR 0003 § the LLM-pass seam). Blocking: it
+/// runs on one of `run_all`'s scoped threads, with no async runtime.
+///
+/// What goes over the wire, in order (each line is Python's `json.dumps` to
+/// the byte — `", "`/`": "` separators, non-ASCII `\u`-escaped):
+///
+/// 1. spawn `program` with the SDK's argv (below), the inherited environment
+///    minus `CLAUDECODE`, plus `CLAUDE_CODE_ENTRYPOINT=sdk-py`,
+///    `CLAUDE_AGENT_SDK_VERSION` and — with a cwd — `PWD`; stderr inherited
+///    (the SDK pipes it only for a `stderr` callback), so a chatty CLI can never
+///    fill a pipe nobody drains;
+/// 2. stdin ← `{"type": "control_request", "request_id": "req_1_<8 hex>",
+///    "request": {"subtype": "initialize", "hooks": null}}`, then **wait** for
+///    the matching `control_response` (an `error` subtype fails the pass with
+///    its `error`; no answer within `max(CLAUDE_CODE_STREAM_CLOSE_TIMEOUT ms,
+///    60 s)` fails it as `Control request timeout: initialize`);
+/// 3. stdin ← `{"type": "user", "session_id": "", "message": {"role": "user",
+///    "content": <prompt>}, "parent_tool_use_id": null}`, then stdin is
+///    **closed at once** — with no hooks and no SDK MCP servers the SDK does not
+///    wait for the result first;
+/// 4. stdout is read line by line until EOF: blank and non-`{` lines are
+///    skipped, a `{` line that is not JSON fails the pass; the last `result`
+///    message gives `text` (`result or ""`) and `usage` (kept only if an object);
+/// 5. EOF, then the exit code: non-zero fails the pass — with the last
+///    `is_error` result's errors when the CLI reported one.
+///
+/// A `control_request` from the CLI is answered as the SDK answers it when
+/// nothing is registered (`can_use_tool` → "canUseTool callback is not
+/// provided", an unknown MCP server → a JSON-RPC error, …) while stdin is still
+/// open, and dropped once it is closed, as the SDK's handler then fails to
+/// write. Every failure is [`TransportError::Other`] carrying the text the SDK
+/// raises, so `guard` shows `"<label>: <text>"` exactly as `_guard` does; the
+/// deadline is [`TransportError::Timeout`].
+///
+/// Deliberate differences from the Python SDK (ADR 0003 § the LLM-pass seam):
+///
+/// - **binary**: the SDK prefers its bundled `claude`, then `claude` on PATH;
+///   Rust has none bundled and runs `program` (PATH-resolved when bare). A
+///   missing binary reads `Claude Code not found at: <program>`.
+/// - **no version probe**: Rust behaves as if `CLAUDE_AGENT_SDK_SKIP_VERSION_CHECK`
+///   were set. The probe (`claude -v`, 2 s budget) only logs a warning below
+///   2.0.0 and never changes the conversation; it would cost a second spawn per
+///   Expert.
+/// - **teardown**: on a timeout, an error or an early `{"type": "end"}`, the SDK
+///   closes stdin, waits up to 5 s, then SIGTERM, then SIGKILL; Rust kills and
+///   reaps at once — the pass has already failed or finished.
+/// - **not ported**, because this call never registers them: hooks,
+///   `can_use_tool`, SDK MCP servers, the session store, task-lifecycle
+///   tracking (it only delays closing stdin when hooks or SDK MCP servers
+///   exist), OTEL trace propagation, `control_cancel_request` (handlers here
+///   never block).
+/// - a truthy non-string `result` makes Python's `_guard` crash with an
+///   `AttributeError` (not a `PassError`); Rust fails the pass with that text.
+/// - approximations: a UTF-8 error's position is per line (Python: per read
+///   chunk); `NaN`/`Infinity` in a line fail as bad JSON (Python accepts them);
+///   a stdin write error reads `Failed to write to process stdin: [Errno N] …`;
+///   messages queued before the initialize answer are unbounded (Python's
+///   buffer of 100 would stall); a bad `CLAUDE_CODE_STREAM_CLOSE_TIMEOUT` fails
+///   before spawning (Python spawns first, then fails).
+pub fn agent_sdk_with(program: &OsStr, p: &Pass) -> StdResult<Result, TransportError> {
+    // `asyncio.wait_for` with a timeout ≤ 0 cancels the call before it starts
+    if p.timeout <= 0.0 {
+        return Err(TransportError::Timeout(String::new()));
+    }
+    let deadline = Duration::try_from_secs_f64(p.timeout)
+        .ok()
+        .and_then(|d| Instant::now().checked_add(d));
+    let init_timeout = initialize_timeout()?;
+    let cwd = p.cwd.as_deref().filter(|c| !c.is_empty()); // `p.cwd or None`
+    let mut child = spawn_cli(program, &p.model, cwd)?;
+    let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
+    // `Wire` owns the child; its `Drop` kills and reaps it on every early return
+    let mut wire = Wire {
+        child,
+        stdin: stdin.map(spawn_writer),
+        events: spawn_reader(stdout),
+        deadline,
+        pending: None,
+        write_broken: false,
+        last_error_result_text: None,
+        reader_done: false,
+        exited: false,
+    };
+    let (text, usage) = wire.converse(&agent_sdk_prompt(p), init_timeout)?;
+    // `msg.result or ""`, then `_guard`'s `res.text.strip()`
+    let text = match text {
+        Value::String(s) => s,
+        v if !py_truthy(&v) => String::new(),
+        v => {
+            return Err(TransportError::Other(format!(
+                "'{}' object has no attribute 'strip'",
+                py_type_name(&v)
+            )))
+        }
+    };
+    Ok(Result { label: p.label.clone(), model: p.model.clone(), text, usage })
+}
+
+/// The SDK's `_build_command` for this one call. `system_prompt=None` sends an
+/// empty system prompt; `setting_sources=[]` is `--setting-sources=` (no user,
+/// project or local settings).
+fn agent_sdk_args(model: &str) -> Vec<String> {
+    // FINDING (2026-12-03, claude-agent-sdk 0.2.128, `_build_command`):
+    // `allowed_tools=[]` emits NO flag at all — `--allowedTools` is added only
+    // for a non-empty list, and the tool-disabling `--tools ""` only when
+    // `tools=[]` (a different option, left `None` here). So the Python panel
+    // runs with the CLI's default tool set. Mirrored as-is: Python is the
+    // referee; whether to add `--tools ""` is the user's open decision
+    // (ADR 0003 § the LLM-pass seam, open question).
+    [
+        "--output-format", "stream-json", "--verbose",
+        "--system-prompt", "",
+        "--max-turns", "1",
+        "--model", model,
+        "--setting-sources=",
+        "--input-format", "stream-json",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// `int(os.environ.get("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT", "60000"))` ms,
+/// floored at 60 s: how long the initialize handshake may take.
+fn initialize_timeout() -> StdResult<f64, TransportError> {
+    let raw = std::env::var("CLAUDE_CODE_STREAM_CLOSE_TIMEOUT").unwrap_or_else(|_| "60000".into());
+    let ms: i64 = py_strip(&raw).parse().map_err(|_| {
+        TransportError::Other(format!("invalid literal for int() with base 10: {}", py_repr_str(&raw)))
+    })?;
+    Ok((ms as f64 / 1000.0).max(60.0))
+}
+
+/// `anyio.open_process` as `SubprocessCLITransport.connect` calls it, with its
+/// error texts.
+fn spawn_cli(program: &OsStr, model: &str, cwd: Option<&str>) -> StdResult<Child, TransportError> {
+    let mut cmd = Command::new(program);
+    cmd.args(agent_sdk_args(model))
+        .env_remove("CLAUDECODE")
+        .env("CLAUDE_CODE_ENTRYPOINT", "sdk-py")
+        .env("CLAUDE_AGENT_SDK_VERSION", AGENT_SDK_VERSION)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir).env("PWD", dir);
+    }
+    let shown = program.to_string_lossy();
+    cmd.spawn().map_err(|e| {
+        TransportError::Other(match e.raw_os_error() {
+            Some(2) => match cwd {
+                Some(dir) if !Path::new(dir).exists() => format!("Working directory does not exist: {dir}"),
+                _ => format!("Claude Code not found at: {shown}"),
+            },
+            None if e.kind() == io::ErrorKind::InvalidInput => {
+                "Failed to start Claude Code: embedded null byte".into()
+            }
+            _ => format!("Failed to start Claude Code: {}", py_oserror(&e, &shown, cwd)),
+        })
+    })
+}
+
+/// One stdout read, as the reader thread hands it over.
+enum Event {
+    /// a complete line, without its `\n`
+    Line(Vec<u8>),
+    /// bytes after the last `\n` at EOF
+    Tail(Vec<u8>),
+    Eof,
+    ReadError(String),
+}
+
+/// What the SDK's message stream hands its consumer.
+enum Item {
+    Msg(Map<String, Value>),
+    /// the reader failed: the consumer raises this text
+    Fail(String),
+}
+
+/// One step of the reader (`Query._read_messages`).
+enum Pump {
+    Nothing,
+    Item(Item),
+    /// the initialize request was answered: `Err` carries the text it raises
+    InitDone(StdResult<(), String>),
+    /// stdout ended and nothing more will arrive
+    Ended,
+    /// the wait's own bound passed
+    Deadline,
+    /// the pass's deadline passed while waiting for the exit code
+    TimedOut,
+}
+
+/// A stdin write the writer thread performs, and where it reports back.
+type WriteJob = (Vec<u8>, mpsc::Sender<io::Result<()>>);
+
+/// The SDK's `Query` over `SubprocessCLITransport`, as one blocking state
+/// machine. Two helper threads keep every wait bounded by the deadline: one
+/// reads stdout into a channel (the calling thread `recv_timeout`s on it), one
+/// writes stdin (so a CLI that stops reading cannot block the caller past the
+/// deadline). Both are detached, never joined: a grandchild holding a pipe
+/// must not hang the pass.
+struct Wire {
+    child: Child,
+    /// the writer thread's inbox; dropping it closes stdin (`end_input`)
+    stdin: Option<mpsc::Sender<WriteJob>>,
+    events: mpsc::Receiver<Event>,
+    deadline: Option<Instant>,
+    /// the initialize request's id while its answer is outstanding
+    pending: Option<String>,
+    /// a write failed: the transport is no longer ready for writing
+    write_broken: bool,
+    /// `Query._last_error_result_text`
+    last_error_result_text: Option<String>,
+    reader_done: bool,
+    exited: bool,
+}
+
+impl Drop for Wire {
+    fn drop(&mut self) {
+        self.stdin = None;
+        if !self.exited {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+}
+
+impl Wire {
+    /// `process_query` for a string prompt: initialize, send the prompt, close
+    /// stdin, then consume messages to the end. Returns the last result's raw
+    /// `result` value and its `usage` if that is an object.
+    fn converse(
+        &mut self,
+        prompt: &str,
+        init_timeout: f64,
+    ) -> StdResult<(Value, Option<Map<String, Value>>), TransportError> {
+        let id = format!("req_1_{}", random_hex8());
+        self.pending = Some(id.clone());
+        let init = serde_json::json!({
+            "type": "control_request",
+            "request_id": id,
+            "request": {"subtype": "initialize", "hooks": null},
+        });
+        self.write(&py_json_dumps(&init))?;
+        let init_deadline = Duration::try_from_secs_f64(init_timeout)
+            .ok()
+            .and_then(|d| Instant::now().checked_add(d));
+        let until = match (self.deadline, init_deadline) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        // messages that land before the handshake wait for the consumer, in order
+        let mut queued: VecDeque<Item> = VecDeque::new();
+        loop {
+            match self.pump(until) {
+                Pump::InitDone(Ok(())) => break,
+                Pump::InitDone(Err(e)) => return Err(TransportError::Other(e)),
+                Pump::Item(it) => queued.push_back(it),
+                Pump::Nothing => {}
+                Pump::TimedOut => return Err(TransportError::Timeout(String::new())),
+                Pump::Ended | Pump::Deadline => {
+                    // stdout is over (or the bound passed): nobody will answer, so
+                    // whichever of the two timers comes first fires
+                    if let Some(t) = until {
+                        thread::sleep(t.saturating_duration_since(Instant::now()));
+                    }
+                    if self.deadline.is_some_and(|d| Instant::now() >= d) {
+                        return Err(TransportError::Timeout(String::new()));
+                    }
+                    return Err(TransportError::Other("Control request timeout: initialize".into()));
+                }
+            }
+        }
+
+        let user = serde_json::json!({
+            "type": "user",
+            "session_id": "",
+            "message": {"role": "user", "content": prompt},
+            "parent_tool_use_id": null,
+        });
+        self.write(&py_json_dumps(&user))?;
+        self.stdin = None; // `wait_for_result_and_end_input`: nothing to wait for
+
+        let (mut text, mut usage) = (Value::Null, None);
+        loop {
+            let item = match queued.pop_front() {
+                Some(it) => it,
+                None => match self.pump(self.deadline) {
+                    Pump::Item(it) => it,
+                    Pump::Nothing | Pump::InitDone(_) => continue,
+                    Pump::Ended => break,
+                    Pump::Deadline | Pump::TimedOut => return Err(TransportError::Timeout(String::new())),
+                },
+            };
+            // `Query.receive_messages`, then `parse_message`, then the caller's loop
+            let msg = match item {
+                Item::Fail(e) => return Err(TransportError::Other(e)),
+                Item::Msg(m) => m,
+            };
+            match msg.get("type").and_then(Value::as_str) {
+                Some("end") => break,
+                Some("error") => {
+                    let e = msg.get("error").cloned().unwrap_or_else(|| Value::String("Unknown error".into()));
+                    return Err(TransportError::Other(py_str(&e)));
+                }
+                _ => {}
+            }
+            if parse_message(&msg).map_err(TransportError::Other)? {
+                text = msg.get("result").cloned().unwrap_or(Value::Null);
+                usage = match msg.get("usage") {
+                    Some(Value::Object(u)) => Some(u.clone()),
+                    _ => None,
+                };
+            }
+        }
+        Ok((text, usage))
+    }
+
+    /// `SubprocessCLITransport.write`: one line to stdin, bounded by the deadline.
+    fn write(&mut self, line: &str) -> StdResult<(), TransportError> {
+        let not_ready = || TransportError::Other("ProcessTransport is not ready for writing".into());
+        let Some(tx) = self.stdin.as_ref().filter(|_| !self.write_broken) else {
+            return Err(not_ready());
+        };
+        let (reply_tx, reply_rx) = mpsc::channel();
+        if tx.send((format!("{line}\n").into_bytes(), reply_tx)).is_err() {
+            return Err(not_ready());
+        }
+        let reply = match self.deadline {
+            None => reply_rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+            Some(d) => reply_rx.recv_timeout(d.saturating_duration_since(Instant::now())),
+        };
+        match reply {
+            Ok(Ok(())) => Ok(()),
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(TransportError::Timeout(String::new())),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                self.write_broken = true;
+                Err(not_ready())
+            }
+            Ok(Err(e)) => {
+                self.write_broken = true;
+                Err(TransportError::Other(format!("Failed to write to process stdin: {}", py_strerror(&e))))
+            }
+        }
+    }
+
+    /// Receive one stdout event (waiting at most until `until`) and route it.
+    fn pump(&mut self, until: Option<Instant>) -> Pump {
+        if self.reader_done {
+            return Pump::Ended;
+        }
+        let ev = match until {
+            None => self.events.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+            Some(t) => self.events.recv_timeout(t.saturating_duration_since(Instant::now())),
+        };
+        match ev {
+            Err(mpsc::RecvTimeoutError::Timeout) => Pump::Deadline,
+            Err(mpsc::RecvTimeoutError::Disconnected) | Ok(Event::Eof) => self.on_eof(),
+            Ok(Event::Line(bytes)) => self.on_line(bytes, false),
+            Ok(Event::Tail(bytes)) => self.on_line(bytes, true),
+            Ok(Event::ReadError(e)) => self.fail(e, false),
+        }
+    }
+
+    /// `_read_messages_impl` after the last line: wait for the exit code.
+    fn on_eof(&mut self) -> Pump {
+        let code = loop {
+            match self.child.try_wait() {
+                Ok(Some(status)) => break returncode(status),
+                Ok(None) => {}
+                Err(_) => break -1,
+            }
+            if self.deadline.is_some_and(|d| Instant::now() >= d) {
+                return Pump::TimedOut;
+            }
+            thread::sleep(Duration::from_millis(5));
+        };
+        self.exited = true;
+        if code == 0 {
+            self.reader_done = true;
+            return Pump::Ended;
+        }
+        // `ProcessError("Command failed with exit code N", exit_code=N,
+        // stderr="Check stderr output for details")`, as `str()` renders it
+        self.fail(
+            format!("Command failed with exit code {code} (exit code: {code})\nError output: Check stderr output for details"),
+            true,
+        )
+    }
+
+    /// `_LineFramer` + `guard` + `_parse_stdout_line`, then routing. A tail
+    /// that is not JSON is a write cut off mid-line: dropped, not an error.
+    fn on_line(&mut self, bytes: Vec<u8>, tail: bool) -> Pump {
+        let line = match py_decode_utf8(bytes) {
+            Ok(s) => s,
+            Err(e) => return self.fail(e, false),
+        };
+        if line.chars().count() > MAX_BUFFER_SIZE {
+            return self.fail(
+                format!("Failed to decode JSON: JSON message exceeded maximum buffer size of {MAX_BUFFER_SIZE} bytes..."),
+                false,
+            );
+        }
+        let line = py_strip(&line);
+        if line.is_empty() || !line.starts_with('{') {
+            return Pump::Nothing; // blank, or non-JSON noise such as `[SandboxDebug] …`
+        }
+        match serde_json::from_str::<Value>(line) {
+            Ok(Value::Object(m)) => self.route(m),
+            _ if tail => Pump::Nothing,
+            _ => {
+                let head: String = line.chars().take(100).collect();
+                self.fail(format!("Failed to decode JSON: {head}..."), false)
+            }
+        }
+    }
+
+    /// The reader raised: an outstanding initialize request raises the error
+    /// itself; otherwise the consumer gets it — rewritten to the CLI's own
+    /// error text when a process exit follows an `is_error` result.
+    fn fail(&mut self, raw: String, process_error: bool) -> Pump {
+        self.reader_done = true;
+        if self.pending.take().is_some() {
+            return Pump::InitDone(Err(raw));
+        }
+        let text = match (&self.last_error_result_text, process_error) {
+            (Some(t), true) => format!("Claude Code returned an error result: {t}"),
+            _ => raw,
+        };
+        Pump::Item(Item::Fail(text))
+    }
+
+    /// `Query._read_messages`' routing of one parsed message.
+    fn route(&mut self, msg: Map<String, Value>) -> Pump {
+        let ty = msg.get("type").and_then(Value::as_str);
+        match ty {
+            Some("control_response") => {
+                // `message.get("response", {})`, then `.get(...)` on it
+                let empty = Map::new();
+                let response = match msg.get("response") {
+                    None => &empty,
+                    Some(Value::Object(r)) => r,
+                    Some(other) => {
+                        let e = format!("'{}' object has no attribute 'get'", py_type_name(other));
+                        return self.fail(e, false);
+                    }
+                };
+                let request_id = response.get("request_id");
+                if let Some(e) = request_id.and_then(py_unhashable) {
+                    return self.fail(e, false);
+                }
+                let ours = matches!((&self.pending, request_id), (Some(p), Some(Value::String(r))) if p == r);
+                if !ours {
+                    return Pump::Nothing;
+                }
+                self.pending = None;
+                if response.get("subtype").and_then(Value::as_str) == Some("error") {
+                    let e = response.get("error").cloned().unwrap_or_else(|| Value::String("Unknown error".into()));
+                    return Pump::InitDone(Err(py_str(&e)));
+                }
+                Pump::InitDone(Ok(()))
+            }
+            Some("control_request") => {
+                self.answer(&msg);
+                Pump::Nothing
+            }
+            Some("control_cancel_request" | "transcript_mirror") => Pump::Nothing,
+            _ => {
+                if ty == Some("result") {
+                    self.last_error_result_text = if msg.get("is_error").is_some_and(py_truthy) {
+                        match error_result_text(&msg) {
+                            Ok(t) => Some(t),
+                            Err(e) => return self.fail(e, false),
+                        }
+                    } else {
+                        None
+                    };
+                } else if !(ty == Some("system")
+                    && msg.get("subtype").and_then(Value::as_str) == Some("session_state_changed"))
+                {
+                    self.last_error_result_text = None;
+                }
+                Pump::Item(Item::Msg(msg))
+            }
+        }
+    }
+
+    /// `Query._handle_control_request` with nothing registered: every request
+    /// is refused the way the SDK refuses it. A request missing `request_id`,
+    /// `request` or its `subtype` kills the SDK's handler before it answers, so
+    /// it gets no answer here either; once stdin is closed nothing is written.
+    fn answer(&mut self, msg: &Map<String, Value>) {
+        if self.stdin.is_none() || self.write_broken {
+            return;
+        }
+        let (Some(request_id), Some(Value::Object(data))) = (msg.get("request_id"), msg.get("request")) else {
+            return;
+        };
+        let Some(subtype) = data.get("subtype") else {
+            return;
+        };
+        let outcome: StdResult<Value, String> = match subtype.as_str() {
+            Some("can_use_tool") if !data.contains_key("input") => Err("'input'".into()),
+            Some("can_use_tool") => Err("canUseTool callback is not provided".into()),
+            Some("hook_callback") => match data.get("callback_id") {
+                None => Err("'callback_id'".into()),
+                Some(id) => Err(py_unhashable(id).unwrap_or_else(|| format!("No hook callback found for ID: {}", py_str(id)))),
+            },
+            Some("mcp_message") => {
+                let (server, message) = (data.get("server_name"), data.get("message"));
+                match (server, message) {
+                    (Some(s), Some(m)) if py_truthy(s) && py_truthy(m) => match (s, m) {
+                        (Value::String(s), Value::Object(m)) => Ok(serde_json::json!({"mcp_response": {
+                            "jsonrpc": "2.0",
+                            "id": m.get("id").cloned().unwrap_or(Value::Null),
+                            "error": {"code": -32601, "message": format!("Server '{s}' not found")},
+                        }})),
+                        _ => Err(String::new()), // a failed `assert isinstance(...)`
+                    },
+                    _ => Err("Missing server_name or message for MCP request".into()),
+                }
+            }
+            _ => Err(format!("Unsupported control request subtype: {}", py_str(subtype))),
+        };
+        let response = match outcome {
+            Ok(r) => serde_json::json!({"type": "control_response", "response": {
+                "subtype": "success", "request_id": request_id, "response": r,
+            }}),
+            Err(e) => serde_json::json!({"type": "control_response", "response": {
+                "subtype": "error", "request_id": request_id, "error": e,
+            }}),
+        };
+        // a failed answer is the handler task's own death: silent, but the
+        // transport is no longer ready for writing
+        let _ = self.write(&py_json_dumps(&response));
+    }
+}
+
+/// The text `Query` keeps for an `is_error` result: `"; ".join(errors)`, or
+/// the subtype when that is empty. `Err` is the `TypeError` a bad `errors`
+/// raises in the reader.
+fn error_result_text(msg: &Map<String, Value>) -> StdResult<String, String> {
+    let joined = match msg.get("errors").filter(|v| py_truthy(v)) {
+        None => String::new(),
+        Some(Value::Array(items)) => {
+            let mut parts = Vec::with_capacity(items.len());
+            for (i, v) in items.iter().enumerate() {
+                match v {
+                    Value::String(s) => parts.push(s.as_str()),
+                    other => {
+                        return Err(format!(
+                            "sequence item {i}: expected str instance, {} found",
+                            py_type_name(other)
+                        ))
+                    }
+                }
+            }
+            parts.join("; ")
+        }
+        Some(Value::String(s)) => s.chars().map(String::from).collect::<Vec<_>>().join("; "),
+        Some(Value::Object(o)) => o.keys().cloned().collect::<Vec<_>>().join("; "),
+        Some(_) => return Err("can only join an iterable".into()),
+    };
+    if !joined.is_empty() {
+        return Ok(joined);
+    }
+    Ok(match msg.get("subtype") {
+        None => "unknown error".into(),
+        Some(v) => py_str(v),
+    })
+}
+
+/// Why `message_parser.parse_message` raised while reading a field.
+enum Miss {
+    /// a `KeyError`: the repr of the missing key, which the parser rewraps
+    Key(String),
+    /// anything else, which escapes the parser as is
+    Raw(String),
+}
+
+/// `v[key]` with Python's errors.
+fn item<'a>(v: &'a Value, key: &str) -> StdResult<&'a Value, Miss> {
+    match v {
+        Value::Object(m) => field(m, key),
+        Value::String(_) => Err(Miss::Raw("string indices must be integers, not 'str'".into())),
+        Value::Array(_) => Err(Miss::Raw("list indices must be integers or slices, not str".into())),
+        other => Err(Miss::Raw(format!("'{}' object is not subscriptable", py_type_name(other)))),
+    }
+}
+
+fn field<'a>(m: &'a Map<String, Value>, key: &str) -> StdResult<&'a Value, Miss> {
+    m.get(key).ok_or_else(|| Miss::Key(py_repr_str(key)))
+}
+
+fn need(m: &Map<String, Value>, keys: &[&str]) -> StdResult<(), Miss> {
+    keys.iter().try_for_each(|k| field(m, k).map(|_| ()))
+}
+
+/// The content blocks of a user or assistant message, field by field.
+fn blocks(raw: &[Value], shapes: &[(&str, &[&str])]) -> StdResult<(), Miss> {
+    for b in raw {
+        let Value::Object(b) = b else {
+            return Err(Miss::Raw(format!("Invalid content block (expected dict, got {})", py_type_name(b))));
+        };
+        let ty = field(b, "type")?;
+        if let Some((_, keys)) = shapes.iter().find(|(name, _)| ty.as_str() == Some(name)) {
+            need(b, keys)?;
+        }
+    }
+    Ok(())
+}
+
+/// `message_parser.parse_message`, reduced to what it can raise: `Ok(true)`
+/// for a `result` message, `Ok(false)` for any other (or an unknown type,
+/// which it skips), `Err` with the exception's text.
+fn parse_message(data: &Map<String, Value>) -> StdResult<bool, String> {
+    let (ty, sub) = (data.get("type"), data.get("subtype"));
+    if ty.and_then(Value::as_str) == Some("system")
+        && matches!(sub.and_then(Value::as_str), Some("hook_started" | "hook_response"))
+    {
+        return Ok(false);
+    }
+    if !ty.is_some_and(py_truthy) {
+        return Err("Message missing 'type' field".into());
+    }
+    let kind = match ty.and_then(Value::as_str) {
+        Some(k @ ("user" | "assistant" | "system" | "result" | "stream_event" | "rate_limit_event")) => k,
+        _ => return Ok(false),
+    };
+    let checked = (|| -> StdResult<(), Miss> {
+        match kind {
+            "user" => {
+                if let Value::Array(raw) = item(field(data, "message")?, "content")? {
+                    blocks(raw, &[("text", &["text"]), ("tool_use", &["id", "name", "input"]), ("tool_result", &["tool_use_id"])])?;
+                }
+                Ok(())
+            }
+            "assistant" => {
+                let message = field(data, "message")?;
+                let Value::Array(raw) = item(message, "content")? else {
+                    let got = py_type_name(item(message, "content")?);
+                    return Err(Miss::Raw(format!("Invalid assistant content (expected list, got {got})")));
+                };
+                blocks(raw, &[
+                    ("text", &["text"]),
+                    ("thinking", &["thinking", "signature"]),
+                    ("tool_use", &["id", "name", "input"]),
+                    ("tool_result", &["tool_use_id"]),
+                    ("server_tool_use", &["id", "name", "input"]),
+                    ("advisor_tool_result", &["tool_use_id", "content"]),
+                ])?;
+                item(message, "model").map(|_| ())
+            }
+            "system" => match field(data, "subtype")?.as_str() {
+                Some("task_started") => need(data, &["task_id", "description", "uuid", "session_id"]),
+                Some("task_progress") => need(data, &["task_id", "description", "usage", "uuid", "session_id"]),
+                Some("task_notification") => {
+                    need(data, &["task_id", "status", "output_file", "summary", "uuid", "session_id"])
+                }
+                _ => Ok(()),
+            },
+            "result" => {
+                need(data, &["subtype", "duration_ms", "duration_api_ms", "is_error", "num_turns", "session_id"])?;
+                if let Some(d) = data.get("deferred_tool_use").filter(|d| py_truthy(d)) {
+                    for k in ["id", "name", "input"] {
+                        item(d, k)?;
+                    }
+                }
+                Ok(())
+            }
+            "stream_event" => need(data, &["uuid", "session_id", "event"]),
+            _ => {
+                item(field(data, "rate_limit_info")?, "status")?;
+                need(data, &["uuid", "session_id"])
+            }
+        }
+    })();
+    match checked {
+        Ok(()) => Ok(kind == "result"),
+        Err(Miss::Key(k)) => Err(format!("Missing required field in {kind} message: {k}")),
+        Err(Miss::Raw(e)) => Err(e),
+    }
+}
+
+/// The stdout reader thread: lines into a channel, so the calling thread can
+/// wait on them with `recv_timeout` (the deadline) instead of a blocking read.
+fn spawn_reader(stdout: Option<ChildStdout>) -> mpsc::Receiver<Event> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        if let Some(stdout) = stdout {
+            let mut r = BufReader::new(stdout);
+            loop {
+                let mut buf = Vec::new();
+                match r.read_until(b'\n', &mut buf) {
+                    Ok(0) => break,
+                    Ok(_) => {
+                        let ev = if buf.last() == Some(&b'\n') {
+                            buf.pop();
+                            Event::Line(buf)
+                        } else {
+                            Event::Tail(buf)
+                        };
+                        if tx.send(ev).is_err() {
+                            return; // the pass is over; nobody is listening
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                    Err(e) => {
+                        let _ = tx.send(Event::ReadError(e.to_string()));
+                        return;
+                    }
+                }
+            }
+        }
+        let _ = tx.send(Event::Eof);
+    });
+    rx
+}
+
+/// The stdin writer thread: performs each write it is sent and reports back;
+/// stdin closes when its inbox is dropped and the last write has returned.
+fn spawn_writer(mut stdin: ChildStdin) -> mpsc::Sender<WriteJob> {
+    let (tx, rx) = mpsc::channel::<WriteJob>();
+    thread::spawn(move || {
+        for (buf, reply) in rx {
+            let _ = reply.send(stdin.write_all(&buf).and_then(|()| stdin.flush()));
+        }
+    });
+    tx
+}
+
+/// Eight hex digits, as `os.urandom(4).hex()` makes them for a request id.
+/// `RandomState` is std's randomly keyed hasher: random enough for an id.
+fn random_hex8() -> String {
+    let mut h = RandomState::new().build_hasher();
+    h.write_u128(SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    format!("{:08x}", h.finish() as u32)
+}
+
+/// `json.dumps(v)` with its defaults: `", "` and `": "` separators,
+/// `ensure_ascii` (every non-ASCII or control character `\u`-escaped, astral
+/// ones as surrogate pairs), floats as `repr`.
+fn py_json_dumps(v: &Value) -> String {
+    let mut out = String::new();
+    py_json_into(v, &mut out);
+    out
+}
+
+fn py_json_into(v: &Value, out: &mut String) {
+    match v {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
+            (Some(i), _, _) => out.push_str(&i.to_string()),
+            (_, Some(u), _) => out.push_str(&u.to_string()),
+            (_, _, Some(f)) => out.push_str(&py_float_repr(f)),
+            _ => out.push_str(&n.to_string()),
+        },
+        Value::String(s) => py_json_str_into(s, out),
+        Value::Array(a) => {
+            out.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                py_json_into(x, out);
+            }
+            out.push(']');
+        }
+        Value::Object(o) => {
+            out.push('{');
+            for (i, (k, x)) in o.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                py_json_str_into(k, out);
+                out.push_str(": ");
+                py_json_into(x, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+fn py_json_str_into(s: &str, out: &mut String) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            ' '..='~' => out.push(c),
+            c => {
+                let mut units = [0u16; 2];
+                for u in c.encode_utf16(&mut units) {
+                    out.push_str(&format!("\\u{u:04x}"));
+                }
+            }
+        }
+    }
+    out.push('"');
+}
+
+/// `type(v).__name__` of a value `json.loads` produced.
+fn py_type_name(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "NoneType",
+        Value::Bool(_) => "bool",
+        Value::Number(n) if n.is_f64() => "float",
+        Value::Number(_) => "int",
+        Value::String(_) => "str",
+        Value::Array(_) => "list",
+        Value::Object(_) => "dict",
+    }
+}
+
+/// The `TypeError` Python raises for a list or dict used as a dict key.
+fn py_unhashable(v: &Value) -> Option<String> {
+    match v {
+        Value::Array(_) | Value::Object(_) => {
+            let t = py_type_name(v);
+            Some(format!("cannot use '{t}' as a dict key (unhashable type: '{t}')"))
+        }
+        _ => None,
+    }
+}
+
+/// `str(OSError)` without a filename: `[Errno 32] Broken pipe`.
+fn py_strerror(e: &io::Error) -> String {
+    let Some(errno) = e.raw_os_error() else {
+        return e.to_string();
+    };
+    let full = e.to_string();
+    let strerror = full.strip_suffix(&format!(" (os error {errno})")).unwrap_or(&full).to_string();
+    format!("[Errno {errno}] {strerror}")
 }
 
 // ── subprocess.run(input=…, capture_output=True, timeout=…) ────────────────
@@ -673,6 +1528,19 @@ mod tests {
         assert!(!py_truthy(&serde_json::json!(0)));
         assert!(!py_truthy(&serde_json::json!(0.0)));
         assert!(!py_truthy(&serde_json::json!({})));
+    }
+
+    #[test]
+    fn json_dumps_is_pythons() {
+        // json.dumps({'a':[1,2.5,1e16,None,True],'b':{},'c':[],'d':'\x08\x0c\x01/­\U0001F600','e':-0.0})
+        let v = serde_json::json!({
+            "a": [1, 2.5, 1e16, null, true], "b": {}, "c": [],
+            "d": "\u{8}\u{c}\u{1}/\u{ad}\u{1F600}", "e": -0.0,
+        });
+        assert_eq!(
+            py_json_dumps(&v),
+            r#"{"a": [1, 2.5, 1e+16, null, true], "b": {}, "c": [], "d": "\b\f\u0001/\u00ad\ud83d\ude00", "e": -0.0}"#
+        );
     }
 
     #[test]
