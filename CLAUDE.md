@@ -14,7 +14,8 @@ decision changes it. Three rules, all of them recoverable from
 - **numbering is contiguous, `0001..N`, no gaps.** Merging or deleting an ADR
   renumbers the set, and renumbering is safe *only* when every citation is
   rewritten in the same change — one mechanical pass over `src/`, `tests/`,
-  `README.md`, `CONTEXT.md`, `TODO.md` and `docs/`. The check: the set of
+  `rust/` (not `rust/target`), `README.md`, `CONTEXT.md`, `TODO.md` and
+  `docs/`. The check: the set of
   numbers referenced anywhere must equal the set of files present — run the
   pinned command in
   `docs/adr/README.md` § Numbering, which tolerates a citation wrapped across

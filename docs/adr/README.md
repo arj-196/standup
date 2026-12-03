@@ -17,6 +17,7 @@ their reasons, and accepted costs. Drop everything else.
 | [0005](0005-addressing-on-the-command-line.md) | Addressing on the command line | Project Handles; verb-first vs object-first; `@hash`; short option letters; the reserved-letter rule |
 | [0006](0006-committed-is-terminal-in-a-remoteless-repo.md) | Committed is terminal in a Remoteless Repo | repo-relative terminal state |
 | [0007](0007-a-hunk-is-attributed-verbatim-or-not-at-all.md) | A hunk is attributed verbatim, or not at all | run matching, the `unaccounted` tier, the commit-time bound |
+| [0008](0008-the-rust-port.md) | The Rust port (in progress; rewritten at cutover) | the 1:1 module rule; Python is the referee; the parity bar (frozen clock `STANDUP_NOW`); the dependency mapping (`chrono`, git via `std::process::Command`); the separate cache file (`cache-rs.db`); rejected alternatives (`git2`, PyO3 hybrid, big-bang rewrite); accepted costs |
 
 ## Citing from code
 
@@ -37,12 +38,13 @@ them.
 
 **Contiguous, `0001..N`, no gaps.** Merging or deleting an ADR renumbers the set
 — which is safe only because renumbering and rewriting every citation happen in
-the *same* change, as one mechanical pass over `src/` and the docs. Never leave
+the *same* change, as one mechanical pass over `src/`, `tests/`, `rust/` and the docs. Never leave
 a citation pointing at a number that moved; the check is that the set of numbers
 referenced anywhere equals the set of files present. Empty diff is a pass:
 
 ```bash
-diff <(grep -rhozE --exclude-dir=__pycache__ "ADR[[:space:]#]*[0-9]{4}" src/ tests/ *.md docs/ \
+diff <(grep -rhozE --exclude-dir=__pycache__ --exclude-dir=target "ADR[[:space:]#]*[0-9]{4}" \
+          src/ tests/ rust/ *.md docs/ \
         | grep -aoE "[0-9]{4}" | sort -u) \
      <(ls docs/adr/ | grep -oE "^[0-9]{4}" | sort -u)
 ```
@@ -56,7 +58,13 @@ comment prefix on the continuation line. `docs/` is recursive, because
 pins a decision cites the section it pins, and a citation the check cannot see
 is exactly how a stale number survives. `--exclude-dir=__pycache__` keeps stale
 compiled docstrings from resurrecting fixed numbers (`-I` does not help:
-binary detection is off under `-z`).
+binary detection is off under `-z`). `rust/` is in scope because ported code
+carries its Python docstrings' citations as doc comments (ADR 0008 § the 1:1
+module rule); `--exclude-dir=target` skips `rust/target`, whose build artifacts
+embed those comments and would resurrect fixed numbers the same way. It matches
+by directory name, which BSD and GNU grep both honour (a `rust/target` path
+pattern is not portable); no other directory in the scanned set is named
+`target`.
 
 Commit messages naming an ADR by number are the one thing renumbering falsifies
 and cannot fix. That is the accepted cost of a contiguous sequence.
