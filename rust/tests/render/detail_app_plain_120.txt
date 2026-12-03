@@ -1,0 +1,15 @@
+app  /srv/code/app
+
+fade0003  ~ "Réécrire le moteur de rendu — un titre ünïcode bien trop long pour 40 colonnes" · Fri 12:00
+  ~ Rewrite the renderer  (blocked, stale)
+   M [main] app.py
+   M [feature/long-branch-name] core/engine/run.py   also ~"Gamma module"
+
+unattributed
+  ?? [feature/long-branch-name] feature.py
+
+unpushed · 2 commits on feature/long-branch-name
+  @c7da495 Scaffold the feature  unattributed
+  @ecdd918 Bump version  ~"Réécrire le moteur de rendu — un titre ünïcode bien trop long pour 40 colonnes" / ~"Gamma mo…
+
+standup app diff  ·  read the changes

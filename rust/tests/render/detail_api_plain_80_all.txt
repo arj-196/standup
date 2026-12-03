@@ -1,0 +1,7 @@
+api  /srv/code/api
+
+clean, nothing unpushed
+
+done · since 2026-06-01
+  @cccc001 Add the health route  ~"Gamma module" / "Port the rollout reader" [e…
+  @cccc002 Unattributed tidy  unattributed

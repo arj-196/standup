@@ -1,0 +1,24 @@
+[1mtt[0m  [2m/srv/code/tt[0m
+
+[36m5e55a001[0m  ~ "Gamma module"[2m · 10:00[0m
+  ~ Teach gamma to count, then wire it…
+   M alpha.py
+   M src/beta/gamma.py   also ~"Port th…
+   A src/beta/delta.py   also ~"Port th…
+  ?? docs/a/b/c.md
+   D tests/t.py
+
+c0de0002  ~ "Port the rollout reader"…
+  [2m~[0m Rollout reader[2m  (stale)[0m
+   M lib/x.rs
+
+[2munattributed[0m
+  ?? notes.txt
+
+[1munpushed · 1 commit on main[0m
+  @854ccbc Teach gamma to count  ~"Gamm…
+
+[1m[32mdone · last 3d[0m[0m
+  [2m@1394930[0m Health route  ~"Gamma module"
+
+[2mstandup t diff  ·  read the changes[0m

@@ -1,0 +1,9 @@
+COST · all time · by recency
+notional API-equivalent load — not money paid (real spend: claude.ai)
+
+  $1,235.07  tt   3 sessions   opus 97% · sonnet 3% · gpt-5-codex 0%   10:00
+      $3.01  other   1 session   fable 100%   Jun 06
+  ─────────
+  $1,238.08  total  ·  opus $1,200.25 · sonnet $34.32 · fable $3.01 · gpt-5-codex $0.50
+      $0.42  brief overhead  (2 briefs) — cost of keeping Session Briefs current
+      $1.50  audit overhead  (1 audit) — cost of the Expert Panel runs

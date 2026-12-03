@@ -1,0 +1,30 @@
+[1mstandup · Mon Jun 15[0m
+
+[1m[33mACTIVE WORK[0m[0m
+[33m●[0m [1m[4mt[24mt[0m · 7 files uncommitted · 2 sessions · 1 commit unpushed
+  [2m/srv/code/tt · main[0m
+  [36m5e55a001[0m  ~ "Gamma module"
+      [2m~[0m Teach gamma to count, then wire it into the inbox[2m  (in-progress)[0m
+      [2m5 files · src/beta, alpha.py, docs/a +1 more · 10:00[0m
+  [36mc0de0002[0m  ~ "Port the rollout reader"  [2mcodex[0m
+      [2m~[0m Rollout reader[2m  (stale)[0m
+      [2m1 file · lib · yesterday 09:00[0m
+    [2munattributed[0m
+      [2m1 file · notes.txt[0m
+
+[33m●[0m [1m[4mapp[24m[0m · 3 files uncommitted · 1 session · 2 commits unpushed
+  [2m/srv/code/app · main, feature/long-branch-name[0m
+  [36mfade0003[0m  ~ "Réécrire le moteur de rendu — un titre ünïcode bien trop long pour 40 colonnes"
+      [2m~[0m Rewrite the renderer[2m  (blocked, stale)[0m
+      [2m2 files · app.py, core/engine · Fri 12:00[0m
+    [2munattributed[0m
+      [2m1 file · feature.py[0m
+
+[1mUNPUSHED ONLY[0m
+○ [1m[4mP[24mroject[4mM[24management[0m · 1 commit unpushed on main · [2munattributed[0m
+○ [1m[4msh[24mip[0m · 4 commits unpushed on release · ~"Ship the release"[2m +1 session[0m
+
+[1m[32mDONE · last 2w[0m[0m
+[32m✓[0m [1m[4mt[24mt[0m · 1 commit pushed · ~"Gamma module"
+[32m✓[0m [1m[4mapi[24m[0m · 2 commits pushed · ~"Gamma module"
+[32m✓[0m [1m[4ml[24mocal[0m · 1 commit committed · no remote · ~"Ship the release"

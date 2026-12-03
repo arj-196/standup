@@ -1,5 +1,6 @@
 //! The cost view's aggregation rules — the Rust port of `tests/test_cost.py`
-//! (14 cases), `tests/test_cost_golden.py` (4 cases, at the level of figures)
+//! (12 of its 14 cases; the 2 rendering ones are in `render.rs`),
+//! `tests/test_cost_golden.py` (4 cases, at the level of figures)
 //! and `tests/test_harness.py::test_the_cost_view_prices_the_fixture_turns`.
 //!
 //! Subagent transcripts carry their own per-turn `usage`, and the parent log
@@ -13,9 +14,10 @@
 //!   stamp still matches and a reparse would read nothing (the technique of
 //!   `claude_logs.rs`).
 //! * The goldens freeze `standup cost`'s printed text and `--json`. The text
-//!   is `render`'s and the payload `cli`'s, neither ported yet: here each
-//!   golden pins the *figures* the frozen text and payload are made of; the
-//!   two cases that are nothing but rendering are `#[ignore]`d placeholders.
+//!   is `render`'s and the payload `cli`'s: here each golden pins the
+//!   *figures* the frozen text and payload are made of; the frozen text itself
+//!   is pinned in `tests/render.rs`, as are the two cases that are nothing but
+//!   rendering (`a_recent_ordered_view_says_so`, `the_drill_down_marks_the_fold`).
 //! * Python's fixture `start` defaults to the real clock minus an hour; the
 //!   Rust builder's is a fixed date, so every Session that must land inside a
 //!   window passes `start(an_hour_ago())` (or the Python test's own offset).
@@ -400,18 +402,10 @@ fn recent_orders_sessions_and_projects_by_their_newest_turn() {
     assert_eq!(handles(tt), ["new-chea", "old-expe"]);
 }
 
-/// The header gains `by recency` in both views — `render_cost_overview` /
-/// `render_cost_detail` are `render`'s.
-#[test]
-#[ignore = "needs render"]
-fn a_recent_ordered_view_says_so() {}
-
-/// The token line says how many subagent transcripts it includes —
-/// `render_cost_detail` is `render`'s. (The figure it prints, `subagents`, is
-/// pinned by `subagent_usage_folds_into_the_parent_session`.)
-#[test]
-#[ignore = "needs render"]
-fn the_drill_down_marks_the_fold() {}
+// `test_a_recent_ordered_view_says_so` and `test_the_drill_down_marks_the_fold`
+// are nothing but rendering: they live in `tests/render.rs`. (The figure the
+// fold mark prints, `subagents`, is pinned by
+// `subagent_usage_folds_into_the_parent_session`.)
 
 // --- test_harness.py ---------------------------------------------------------
 

@@ -1,0 +1,25 @@
+standup · Mon Jun 15
+
+ACTIVE WORK
+● tt · 7 files uncommitted · 2 sessions · 1 commit unpushed
+  /srv/code/tt · main
+  5e55a001  ~ "Gamma module"
+      ~ Teach gamma to count, then wire it into the inbox  (in-progress)
+      5 files · src/beta, alpha.py, docs/a +1 more · 10:00
+  c0de0002  ~ "Port the rollout reader"  codex
+      ~ Rollout reader  (stale)
+      1 file · lib · yesterday 09:00
+    unattributed
+      1 file · notes.txt
+
+● app · 3 files uncommitted · 1 session · 2 commits unpushed
+  /srv/code/app · main, feature/long-branch-name
+  fade0003  ~ "Réécrire le moteur de rendu — un titre ünïcode bien trop long po…
+      ~ Rewrite the renderer  (blocked, stale)
+      2 files · app.py, core/engine · Fri 12:00
+    unattributed
+      1 file · feature.py
+
+UNPUSHED ONLY
+○ ProjectManagement · 1 commit unpushed on main · unattributed
+○ ship · 4 commits unpushed on release · ~"Ship the release" +1 session

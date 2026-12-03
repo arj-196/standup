@@ -1,0 +1,21 @@
+[1mtt[0m[2m — $1,235.07 notional · since yesterday · by recency[0m
+  [2m+$0.42 brief overhead[0m
+  [2m+$1.50 audit overhead[0m
+[2mnotional API-equivalent load — not money paid (real spend: claude.ai)[0m
+
+  $1,234.57  [36m5e55a001[0m  "Gamma module"  [2mopus[0m  [33mout-heavy[0m  [33m⟳ 2 loops $15.75[0m
+             [2m~[0m Teach gamma to count, then wire it into the inbox[2m  (in-progress)[0m
+             in 1.2M · out 1000k · cache-w 12k · cache-r 987 · incl 3 subagents…
+             [2m⟳ 6× Bash pytest — $12.50 loop cost[0m
+             [2m⟳ 4× Read→Edit src/standup — $3.25 loop cost (+2 unpriced turns)[0m
+             [2mstandup session 5e55a001[0m
+
+      $0.50  c0de0002  "Port the rollout reader"  codex  gpt-5-codex  cache-hea…
+             [2m~[0m Rewrite the renderer[2m  (blocked, stale)[0m
+             in 12 · out 340 · cache-w 0 · cache-r 28k · incl 1 subagent · yest…
+             [2m⟳ 3× Bash cargo test — $0.25 loop cost (+1 unpriced turns)[0m
+             [2mstandup session c0de0002[0m
+
+      $0.00  fade0003  "Réécrire le moteur de rendu — un titre ünïcode bien tro…
+             [2min 0 · out 0 · cache-w 0 · cache-r 0[0m
+             [2mstandup session fade0003[0m

@@ -1,0 +1,18 @@
+[1mapp[0m  [2m/srv/code/app[0m
+
+fade0003  ~ "Réécrire le moteur de rendu — un titre ünïcode bien trop long pour…
+  [2m~[0m Rewrite the renderer[2m  (blocked, stale)[0m
+   M [36m[main][0m app.py
+   M [36m[feature/long-branch-name][0m core/engine/run.py   [2malso ~"Gamma module"[0m
+
+[2munattributed[0m
+  ?? [36m[feature/long-branch-name][0m feature.py
+
+[1munpushed · 2 commits on feature/long-branch-name[0m
+  [2m@c7da495[0m Scaffold the feature  [2munattributed[0m
+  @ecdd918 Bump version  ~"Réécrire le moteur de rendu — un titre ünïcode bien…
+
+[1m[32mdone · last 7d[0m[0m
+[2m  nothing done in the window[0m
+
+[2mstandup app diff  ·  read the changes[0m

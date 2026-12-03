@@ -1,0 +1,6 @@
+other — $3.01 notional · June 2026
+notional API-equivalent load — not money paid (real spend: claude.ai)
+
+  $3.01  b1ef0004  "Long output"  fable  fable
+         in 900 · out 120k · cache-w 1k · cache-r 4k · Jun 06
+         standup session b1ef0004

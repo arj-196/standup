@@ -1,0 +1,6 @@
+[1mlocal[0m  [2m/srv/code/local[0m[2m · no remote[0m
+
+[2mclean[0m
+
+[1m[32mdone · last 7d[0m[0m
+  [2m@dddd001[0m Local only  ~"Ship the release"

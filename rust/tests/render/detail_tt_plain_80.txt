@@ -1,0 +1,21 @@
+tt  /srv/code/tt
+
+5e55a001  ~ "Gamma module" · 10:00
+  ~ Teach gamma to count, then wire it into the inbox  (in-progress)
+   M alpha.py
+   M src/beta/gamma.py   also ~"Port the rollout reader"
+   A src/beta/delta.py   also ~"Port the rollout reader" +1
+  ?? docs/a/b/c.md
+   D tests/t.py
+
+c0de0002  ~ "Port the rollout reader"  codex · yesterday 09:00
+  ~ Rollout reader  (stale)
+   M lib/x.rs
+
+unattributed
+  ?? notes.txt
+
+unpushed · 1 commit on main
+  @854ccbc Teach gamma to count  ~"Gamma module"
+
+standup tt diff  ·  read the changes
