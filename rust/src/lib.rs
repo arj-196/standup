@@ -31,13 +31,13 @@ pub mod brief;
 pub mod audit;
 
 // Wave C — joins and views
-// pub mod join;
-// pub mod universe;
-// pub mod cost;
-// pub mod transcript;
-// pub mod render;
-// pub mod diffrows;
-// pub mod diffview;
+pub mod join;
+pub mod universe;
+pub mod cost;
+pub mod transcript;
+pub mod render;
+pub mod diffrows;
+pub mod diffview;
 
 // Wave D — CLI and generators (`cli` is live above)
 // pub mod briefgen;
