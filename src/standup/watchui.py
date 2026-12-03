@@ -45,6 +45,7 @@ from textual.containers import VerticalScroll
 from textual.geometry import Offset
 from textual.widgets import Static
 
+from . import clock as wall
 from . import diffrows
 from .diffrows import lexed_command, styled_lines
 from .theme import Theme
@@ -813,7 +814,7 @@ class WatchApp(App):
     def _mount_boundary(self, count: int) -> None:
         """The ┈ rule that names both sides of launch: replay above, live below."""
         t, width = self.t, self.content_width()
-        clock = _hms(datetime.now(timezone.utc))
+        clock = _hms(wall.now())
         line = Text(no_wrap=True)
         line.append("┈┈ ", style=t.style("faint"))
         line.append("backfill", style=t.style("claim"))
@@ -979,7 +980,7 @@ class WatchApp(App):
 
     def _refresh_vitals(self) -> None:
         t, v = self.t, self.stream.vitals()
-        now = datetime.now(timezone.utc)
+        now = wall.now()
         width = max(40, self.size.width - 2)
         wide = width >= NARROW - 2
         rows: list[Text] = []
@@ -1134,7 +1135,7 @@ class WatchApp(App):
             self._new_below = 0
         width = max(40, self.size.width - 2)
         wide = width >= 90
-        now = datetime.now(timezone.utc)
+        now = wall.now()
         bar = Text(no_wrap=True)
 
         if t.paints_backgrounds:

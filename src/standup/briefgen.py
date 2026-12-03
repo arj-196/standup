@@ -34,7 +34,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import brief, llmpass, transcript
+from . import brief, clock, llmpass, transcript
 from .claude_logs import EDIT_TOOLS
 from .models import Brief
 
@@ -85,7 +85,7 @@ def _take_lock(lock: Path) -> bool:
         return True
     except FileExistsError:
         try:
-            age = datetime.now(timezone.utc) - datetime.fromtimestamp(
+            age = clock.now() - datetime.fromtimestamp(
                 lock.stat().st_mtime, tz=timezone.utc)
         except OSError:
             return False
@@ -151,7 +151,7 @@ def generate(session_id: str, log_path: Path, cwd: str | None = None,
         if not objective:
             return None
         return brief.save(Brief(session_id=session_id, objective=objective,
-                                status=status, generated=datetime.now(timezone.utc),
+                                status=status, generated=clock.now(),
                                 model=res.model, body=body, gen_usage=res.usage))
     finally:
         try:

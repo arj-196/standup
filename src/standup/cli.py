@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import artifacts
+from . import clock
 from . import audit as audit_mod
 from . import brief as brief_mod
 from . import cost, handles, logs, loops, rates, render, termout, transcript, universe
@@ -129,7 +130,7 @@ def _month_start(now: datetime) -> datetime:
 
 
 def parse_since(raw: str) -> datetime:
-    now = datetime.now(timezone.utc)
+    now = clock.now()
     if raw == "yesterday":
         local = now.astimezone()
         start = (local - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -334,7 +335,7 @@ def _cmd_cost(argv: list[str]) -> int:
     universe.add_projects_dir_argument(p)
     args = p.parse_args(argv)
 
-    now = datetime.now(timezone.utc)
+    now = clock.now()
     window_start, label = _cost_window(args.since, now)
     order = "recent" if args.recent else "cost"
 
@@ -748,7 +749,7 @@ def _cmd_diff(argv: list[str]) -> int:
     if ref is None and repo.startswith("@"):
         repo, ref = ".", repo
 
-    now = datetime.now(timezone.utc)
+    now = clock.now()
     since = now - timedelta(days=RECENT_WINDOW_DAYS)
 
     # the cache holds the typed readings this view's attribution asks for, and
@@ -956,7 +957,7 @@ def _cmd_inbox(argv: list[str]) -> int:
     universe.add_projects_dir_argument(parser)
     args = parser.parse_args(argv)
 
-    now = datetime.now(timezone.utc)
+    now = clock.now()
     since = parse_since(args.since) if args.since else now - timedelta(days=RECENT_WINDOW_DAYS)
     window = args.since or f"{RECENT_WINDOW_DAYS}d"
 

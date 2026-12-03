@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import brief as brief_mod
-from . import claude_logs, gitstate, handles, logs, toolcalls, unidiff, universe
+from . import claude_logs, clock, gitstate, handles, logs, toolcalls, unidiff, universe
 from .models import Session
 
 LIVE_THRESHOLD = timedelta(minutes=30)  # Live Session recency claim (CONTEXT.md)
@@ -190,7 +190,7 @@ def _parse_ts(raw: str | None) -> datetime | None:
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return clock.now()
 
 
 class _Tailer:

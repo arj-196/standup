@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Protocol
 
 from . import cache as cache_mod
+from . import clock
 from . import rates
 from .models import Session
 
@@ -340,12 +341,12 @@ def note_edits(session: Session, blocks: list[EditBlock]) -> None:
         if e.when and (prev is None or e.when > prev):
             session.edited_files[e.path] = e.when
         elif prev is None and e.when is None:
-            session.edited_files[e.path] = datetime.now(timezone.utc)
+            session.edited_files[e.path] = clock.now()
 
 
 def note_commits(session: Session, shas: list[str], ts: datetime | None) -> None:
     for sha in shas:
-        when = ts or datetime.now(timezone.utc)
+        when = ts or clock.now()
         if sha not in session.commit_hashes or when > session.commit_hashes[sha]:
             session.commit_hashes[sha] = when
 

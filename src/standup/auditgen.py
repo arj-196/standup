@@ -28,6 +28,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import audit as audit_mod
+from . import clock
 from . import brief as brief_mod
 from . import llmpass, loops, transcript, universe
 from .audit import Audit
@@ -247,6 +248,6 @@ def generate(log_path: Path, u: universe.Universe, progress=lambda r: None,
 
     return audit_mod.save(Audit(
         session_id=sid, body=concluder.text,
-        generated=datetime.now(timezone.utc), target_title=target.title,
+        generated=clock.now(), target_title=target.title,
         siblings_considered=len(siblings),
         overhead=[r.overhead_row() for r in [*reports, concluder]]))

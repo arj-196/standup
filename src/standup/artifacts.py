@@ -22,6 +22,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable, Mapping, Protocol
 
+from . import clock
+
 # The durable root. Read at *call* time, never captured in a default argument,
 # so a test (or a future `--root`) can rebind it in one place instead of once
 # per artifact kind.
@@ -218,7 +220,7 @@ class Store:
                 self.path_for(session_id).stat().st_mtime, tz=timezone.utc)
         except OSError:
             return False
-        return (datetime.now(timezone.utc) - written) < TOLERANCE
+        return (clock.now() - written) < TOLERANCE
 
     def prune_orphans(self, live_ids: Iterable[str]) -> None:
         """Delete artifacts whose Session log is gone — an orphan goes the way
