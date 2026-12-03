@@ -308,9 +308,37 @@ fn both_diff_surfaces_render_the_same_file_summary() {
     assert!(static_line.plain().ends_with(summary.plain()));
 }
 
+/// The Watch half of [`both_diff_surfaces_render_the_same_file_summary`]: a
+/// commit's file list (`EventWidget.commit_body` at level 1) ends in the same
+/// `file_summary` line the `--stat` view prints (ADR 0004 § the stream/UI
+/// boundary).
 #[test]
-#[ignore = "needs watchui (EventWidget._commit_body): wave E"]
-fn both_diff_surfaces_render_the_same_file_summary_watch_half() {}
+fn both_diff_surfaces_render_the_same_file_summary_watch_half() {
+    use chrono::TimeZone;
+    use standup::diffrows::{self, Text};
+    use standup::theme::{Depth, Theme};
+    use standup::watchstream::{CommitFile, FeedEvent};
+    use standup::watchui::EventWidget;
+
+    let t = Theme::new(false, Some(Depth::Truecolor));
+    let pad = "src/a.py".len() as i64 + 2; // the Watch's own rule for a one-file list
+    let summary = diffrows::file_summary(&t, "src/a.py", "modify", 2, 1, pad, None);
+
+    let mut event = FeedEvent::new("commit", chrono::Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap());
+    event.sha = Some("abc1234".into());
+    event.message = "a commit".into();
+    event.files = vec![CommitFile {
+        path: "src/a.py".into(),
+        change: "modify".into(),
+        added: "one\ntwo".into(),
+        removed: "three".into(),
+    }];
+    let mut widget = EventWidget::new(event, t, 1);
+    widget.expand_level = 1;
+    let live = widget.commit_body(Text::default(), 100);
+
+    assert!(live.plain().ends_with(summary.plain()));
+}
 
 // --- edge cases, each verified against the Python module ---------------------
 
