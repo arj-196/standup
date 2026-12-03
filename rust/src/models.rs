@@ -226,6 +226,11 @@ pub struct Commit {
     pub short: String,
     pub subject: String,
     pub when: DateTime<Utc>,
+    /// Seconds east of UTC that git wrote the commit time in (`%cI`). `when`
+    /// is the instant; this is only the offset Python's `isoformat()` prints
+    /// in `--json`, kept so that output stays byte-identical
+    /// (ADR 0008 § the parity bar).
+    pub utc_offset_secs: i32,
     /// the Done filter's key: "my recent work"
     pub author_email: String,
     /// display only — what the commit header prints
@@ -234,6 +239,13 @@ pub struct Commit {
 }
 
 impl Commit {
+    /// `when` in the offset git wrote it in — what Python's `Commit.when` holds.
+    pub fn when_as_written(&self) -> DateTime<chrono::FixedOffset> {
+        let offset = chrono::FixedOffset::east_opt(self.utc_offset_secs)
+            .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).unwrap());
+        self.when.with_timezone(&offset)
+    }
+
     pub fn new(
         sha: impl Into<String>,
         short: impl Into<String>,

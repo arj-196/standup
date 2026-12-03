@@ -287,8 +287,8 @@ fn git(path: &str, args: &[&str]) -> Option<String> {
 /// windowed, aged or bounded, and every view does at least one of those. `%cI`
 /// is machine-written ISO-8601, so the drop is a floor, not a path.
 ///
-/// `Commit.when` is UTC (`DateTime<Utc>`): git's own offset is converted, not
-/// kept, so the instant is right but the offset it was written in is gone.
+/// `Commit.when` is UTC (`DateTime<Utc>`); the offset git wrote it in rides
+/// beside it in `utc_offset_secs`, because `--json` prints it.
 fn parse_commits(out: Option<&str>) -> Vec<Commit> {
     let mut commits = Vec::new();
     for line in py_splitlines(out.unwrap_or("")) {
@@ -301,7 +301,8 @@ fn parse_commits(out: Option<&str>) -> Vec<Commit> {
         let Some(when) = parse_iso_offset(ciso) else {
             continue;
         };
-        let mut c = Commit::new(sha, short, subject, when);
+        let mut c = Commit::new(sha, short, subject, when.with_timezone(&Utc));
+        c.utc_offset_secs = when.offset().local_minus_utc();
         c.author_email = email.to_string();
         c.author_name = name.to_string();
         commits.push(c);
@@ -310,13 +311,12 @@ fn parse_commits(out: Option<&str>) -> Vec<Commit> {
 }
 
 /// `datetime.fromisoformat` for what `%cI` writes (`2026-12-03T10:00:00+01:00`),
-/// converted to UTC. A naive stamp has no instant to convert, and git never
+/// offset kept. A naive stamp has no instant to convert, and git never
 /// writes one, so it is dropped like any other unparseable line.
-fn parse_iso_offset(s: &str) -> Option<DateTime<Utc>> {
+fn parse_iso_offset(s: &str) -> Option<DateTime<chrono::FixedOffset>> {
     DateTime::parse_from_rfc3339(s)
         .or_else(|_| DateTime::parse_from_str(s, "%Y-%m-%dT%H:%M:%S%.f%:z"))
         .ok()
-        .map(|dt| dt.with_timezone(&Utc))
 }
 
 // --------------------------------------------------------------------------
