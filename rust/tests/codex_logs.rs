@@ -24,6 +24,8 @@ mod codex_sessions;
 mod home;
 #[path = "support/pyjson.rs"]
 mod pyjson;
+#[path = "support/repos.rs"]
+mod repos;
 #[path = "support/sessions.rs"]
 mod sessions;
 
@@ -288,17 +290,118 @@ fn archived_rollouts_are_sessions_too() {
 
 // --- the line reader, as the Watch and the Transcript use it -----------------
 
+/// A WatchStream over the Scan Universe (`WatchStream.discover(u,
+/// str(repo.path))`), the fake home's Brief store standing in for `~/.standup`.
+fn watch_codex(home: &FakeHome, repo: &repos::ScratchRepo, live_window: Option<chrono::Duration>)
+               -> standup::watchstream::WatchStream {
+    use standup::watchstream::{WatchOpts, WatchStream};
+    let u = universe::open_universe_at(Some(&home.projects_dir()), Some(&home.codex_dir()), &home.cache_path())
+        .unwrap();
+    let mut opts = WatchOpts::new().briefs(standup::brief::STORE.rooted_at(home.standup_root()));
+    if let Some(w) = live_window {
+        opts = opts.live_window(w);
+    }
+    WatchStream::discover(&u, &repo.p(), opts).unwrap()
+}
+
+/// `CodexLog(cwd=str(repo.path))`, started an hour ago as Python's default is.
+fn codex_in(repo: &repos::ScratchRepo) -> CodexOpts {
+    CodexOpts::new().cwd(repo.p()).start(codex_sessions::an_hour_ago())
+}
+
+/// `exec_command` is Codex's `Bash`: the Call renders `$ …`, and the result
+/// line's `Process exited with code N` is the ✓/✗ (ADR 0004 § Calls). An MCP
+/// function carries its server, shortened the way Claude's are.
 #[test]
-#[ignore = "needs watchstream"]
-fn the_shell_call_carries_its_command_and_its_exit_status() {}
+fn the_shell_call_carries_its_command_and_its_exit_status() {
+    let (tmp, home) = (repos::Scratch::new(), FakeHome::new());
+    let repo = tmp.repo("tt", repos::RepoOpts::default());
+    CodexLog::new(codex_in(&repo))
+        .prompt("run the suite")
+        .shell("pytest -q")
+        .result_with("1 failed", Some(1))
+        .call_ns(Some("mcp__notion"), "notion-fetch", vec![("id", json!("abc"))])
+        .result_with("{\"ok\": true}", None)
+        .save(&home.codex_dir());
+
+    let events = watch_codex(&home, &repo, None).start();
+
+    let calls: Vec<_> = events
+        .iter()
+        .filter(|e| e.kind == "call")
+        .map(|e| (e.tool.clone(), e.command.clone(), e.args.clone()))
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            (Some("exec_command".to_string()), Some("pytest -q".to_string()), String::new()),
+            (Some("notion·notion-fetch".to_string()), None, "abc".to_string()),
+        ]
+    );
+    let verdicts: Vec<_> = events.iter().filter(|e| e.kind == "call_result").map(|e| e.ok).collect();
+    assert_eq!(verdicts, [Some(false), Some(true)]);
+}
 
 #[test]
-#[ignore = "needs watchstream"]
-fn a_patch_is_a_file_event_in_the_watch() {}
+fn a_patch_is_a_file_event_in_the_watch() {
+    let (tmp, home) = (repos::Scratch::new(), FakeHome::new());
+    let repo = tmp.repo("tt", repos::RepoOpts::default());
+    repo.write("alpha.py", "one\n");
+    CodexLog::new(codex_in(&repo))
+        .prompt("teach alpha to count")
+        .patch("alpha.py", "one", "two")
+        .save(&home.codex_dir());
 
+    let events = watch_codex(&home, &repo, None).start();
+
+    let prompts: Vec<_> =
+        events.iter().filter(|e| e.kind == "prompt").map(|e| (e.kind.clone(), e.message.clone())).collect();
+    assert_eq!(prompts, [("prompt".to_string(), "teach alpha to count".to_string())]);
+    let files: Vec<_> = events
+        .iter()
+        .filter(|e| e.kind == "file")
+        .map(|e| (e.path.clone().unwrap(), e.added.clone(), e.removed.clone()))
+        .collect();
+    assert_eq!(files, [("alpha.py".to_string(), "two".to_string(), "one".to_string())]);
+}
+
+/// Codex states its edges outright: a shell call is `running`, its result
+/// leaves the model `thinking`, `task_complete` settles it
+/// (ADR 0004 § the Activity State).
 #[test]
-#[ignore = "needs watchstream"]
-fn the_activity_state_reads_codexs_turn_edges() {}
+fn the_activity_state_reads_codexs_turn_edges() {
+    let (tmp, home) = (repos::Scratch::new(), FakeHome::new());
+    let repo = tmp.repo("tt", repos::RepoOpts::default());
+    let running = CodexLog::new(codex_in(&repo)).prompt("go").shell("pytest -q");
+    let thinking = CodexLog::new(codex_in(&repo).session_id("01a00000-0000-7000-8000-000000000002"))
+        .prompt("go")
+        .shell("pytest -q")
+        .result("ok");
+    let settled = CodexLog::new(codex_in(&repo).session_id("01a00000-0000-7000-8000-000000000003"))
+        .prompt("go")
+        .turn("done")
+        .complete();
+    for log in [&running, &thinking, &settled] {
+        log.save(&home.codex_dir());
+    }
+
+    let mut ws = watch_codex(&home, &repo, Some(chrono::Duration::days(1)));
+    ws.start();
+    let verbs: std::collections::BTreeMap<char, Option<String>> = ws
+        .tailers
+        .keys()
+        .map(|sid| (sid.chars().last().unwrap(), ws.session_info(sid).unwrap().activity.map(|a| a.verb)))
+        .collect();
+
+    assert_eq!(
+        verbs,
+        std::collections::BTreeMap::from([
+            ('1', Some("running".to_string())),
+            ('2', Some("thinking".to_string())),
+            ('3', None),
+        ])
+    );
+}
 
 /// The reader half of `the_shell_call_carries_its_command_and_its_exit_status`:
 /// `exec_command` is Codex's `Bash` (its command is the `$ …`), the result

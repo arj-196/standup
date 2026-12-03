@@ -243,9 +243,39 @@ fn a_binary_file_is_left_out_of_the_file_list() {
 
 // --- cases that need modules not yet ported ----------------------------------
 
+/// The same rule on the sibling path. An uncommitted change is diffed against
+/// a snapshot rather than by git, and that reader used to filter `---`/`+++`
+/// out of `difflib`'s *text* — swallowing the identical rows for the identical
+/// reason. It reads the matcher's opcodes now, so there is no formatted diff
+/// to misread.
 #[test]
-#[ignore = "needs watchstream (WatchStream, _line_diff): wave E"]
-fn a_dirty_files_delta_keeps_its_dashes_too() {}
+fn a_dirty_files_delta_keeps_its_dashes_too() {
+    use standup::universe::open_universe_at;
+    use standup::watchstream::{WatchOpts, WatchStream};
+
+    let repo = Repo::new();
+    repo.write("q.sql", "a\n-- sql comment\nb\n");
+    repo.commit("add q.sql");
+    let home = tempfile::tempdir().unwrap();
+    let projects_dir = home.path().join(".claude").join("projects");
+    std::fs::create_dir_all(&projects_dir).unwrap();
+    let opts = WatchOpts::new().briefs(standup::brief::STORE.rooted_at(home.path().join(".standup")));
+    let mut ws = {
+        let u = open_universe_at(Some(&projects_dir), Some(&home.path().join(".codex")),
+                                 &home.path().join("cache.db")).unwrap();
+        WatchStream::discover(&u, &repo.path().to_string_lossy(), opts).unwrap()
+    };
+
+    repo.write("q.sql", "a\n++ bumped\nb\n");
+    ws.expire_git_timer();
+    let events: Vec<_> = ws.poll().into_iter().filter(|e| e.kind == "file").collect();
+
+    assert_eq!(events.len(), 1);
+    let ev = &events[0];
+    assert_eq!((ev.path.as_deref(), ev.change.as_deref()), (Some("q.sql"), Some("modify")));
+    assert_eq!(ev.added, "++ bumped");
+    assert_eq!(ev.removed, "-- sql comment");
+}
 
 // `the_file_summary_line_is_composed_once`,
 // `the_file_summary_pads_the_path_column_to_a_width` and
