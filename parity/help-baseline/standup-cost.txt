@@ -1,0 +1,26 @@
+usage: standup cost [-h] [-s SINCE] [-l] [-j] [-P] [repo]
+
+Notional Cost by project and session (not real money), Claude Code and Codex
+sessions priced side by side from one Rate Card; a model the card has no row
+for is flagged unpriced, never counted at $0. A session's figure includes the
+subagents it spawned — their transcripts carry usage the parent log never
+echoes — marked 'incl N subagents' in the drill-down. The per-session drill-
+down carries each Session's Brief objective when one exists (~-marked as a
+claim, hedged when stale), and flags Loops — repeated tool-call grinds — with
+each Loop's share of the session's cost (a measured carve-out, not a projected
+saving).
+
+positional arguments:
+  repo               Project Handle (the underlined letters of a name in the
+                     overview), full name, or a path, for a per-session drill-
+                     down
+
+options:
+  -h, --help         show this help message and exit
+  -s, --since SINCE  window override (3d, 2w, ISO date, or 'all'); default:
+                     this calendar month
+  -l, --recent       order by recency — newest counted turn first — instead of
+                     cost: sessions in the drill-down, projects in the
+                     overview
+  -j, --json         structured output
+  -P, --no-pager     print instead of opening a pager

@@ -1,0 +1,25 @@
+usage: standup diff [-h] [-n] [-U N] [-W] [-P] [repo] [ref]
+
+The Attributed Diff: a repo's Active Work as reviewable unified diffs, grouped
+under the session that authored each one — the drill-down at one more
+magnification. Every hunk carries its own attribution, so a file two sessions
+touched does not silently credit the later one: a hunk that disagrees with the
+header it sits under is marked (~shared when no single session accounts for
+it, ~unaccounted when nobody's edits do). Scope is uncommitted change, staged
+and unstaged both; name a commit with @<hash> to read one that already landed.
+
+positional arguments:
+  repo             Project Handle (the underlined letters of a name in the
+                   inbox), full name, or a path; defaults to the current
+                   directory
+  ref              @<hash> for one commit's diff, or a Session Handle to keep
+                   only the hunks that session accounts for
+
+options:
+  -h, --help       show this help message and exit
+  -n, --stat       per-file counts only, with each file's attribution digest
+                   instead of hunk bodies
+  -U, --context N  lines of context around each hunk (default 3)
+  -W, --no-wrap    clip a body line wider than the terminal at the right edge
+                   instead of folding it onto further rows (marked ↳)
+  -P, --no-pager   print instead of opening a pager

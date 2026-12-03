@@ -1,0 +1,24 @@
+usage: standup session [-h] [-i REPO] [-t] [--tools] [-r] [-P] [handle]
+
+Read a session's Transcript (prompts + responses) — a Claude Code session or a
+Codex one, whichever the handle names. Leads with the Session Brief when one
+exists; tool calls collapse to one-liners (--tools prints each one's whole
+input, never its result), and calls belonging to a detected Loop are gutter-
+marked ⟳. With no handle: the most recent session in the repo you are standing
+in — or in the repo you name with --in.
+
+positional arguments:
+  handle          any unambiguous session id prefix (from `standup cost
+                  <repo>`); omit for the newest session in the current repo
+
+options:
+  -h, --help      show this help message and exit
+  -i, --in REPO   the verb-first spelling of `standup <repo> session`: with no
+                  handle, the newest session in this project instead of the
+                  current directory; with a handle, a check that the handle is
+                  one of that project's sessions
+  -t, --thinking  include hidden thinking blocks
+  --tools         print each tool call's whole input beneath its one-liner
+                  (never its result)
+  -r, --raw       dump the untouched session JSONL
+  -P, --no-pager  print instead of opening a pager
