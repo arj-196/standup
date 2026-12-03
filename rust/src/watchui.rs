@@ -2758,7 +2758,10 @@ fn page(text: &str) -> io::Result<()> {
 pub fn run(app: &mut WatchApp) -> io::Result<()> {
     let _guard = TerminalGuard::enter()?;
     let mut terminal = ratatui::Terminal::new(ratatui::backend::CrosstermBackend::new(io::stdout()))?;
-    terminal.clear()?;
+    // No `terminal.clear()` here: the alternate screen starts blank and so do
+    // ratatui's buffers, and `clear()` first asks the terminal where its
+    // cursor is — a query that fails the whole Watch on a terminal that does
+    // not answer (a bare pty, some multiplexers).
     loop {
         terminal.draw(|f| app.draw(f))?;
         if app.quit {

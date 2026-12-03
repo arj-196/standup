@@ -102,7 +102,7 @@ Parity strength per surface:
 | `sqlite3` | `rusqlite` (`bundled`) | separate DB file until cutover (§ 8 D2) |
 | `zlib` | `flate2` | cache blobs only |
 | `re` | `regex` | no look-around; use `fancy-regex` only where a pattern needs it |
-| `shlex` | `shlex` | |
+| `shlex` | none | `shlex.quote` is a private twin in `codex_logs` (the crate's quoting is not guaranteed to match Python's byte for byte) |
 | `subprocess` git | `std::process::Command` | `gitstate` stays the only module that runs git; no `git2` |
 | `ThreadPoolExecutor` | `std::thread::scope` or `rayon` | preserve result ordering |
 | `datetime` | `jiff` or `chrono` | pick one in P0-1, use it everywhere |
@@ -153,7 +153,7 @@ Lines are Python lines. Tick when unit tests and, where listed, parity pass.
 
 ### Wave D — CLI and generators
 
-- [ ] `cli` (1,040) — dispatch, `<repo> <view>` rewrite, pager, `--json`. Verify: `test_cli_grammar.py` (7), `test_json_payload.py` (4), parity `help`
+- [x] `cli` (1,040) — dispatch, `<repo> <view>` rewrite, pager, `--json`. Verify: `test_cli_grammar.py` (7), `test_json_payload.py` (4), parity `help`
 - [x] `briefgen` (209), `auditgen` (252). Verify: `test_generation.py` (14)
 - [x] `install` (105) — Stop hook install and doctor check. Verify: unit test against a fake `~/.claude/settings.json`
 
@@ -183,28 +183,28 @@ Exit: both harness layers run; Rust binary prints a version.
 
 ### Phase 2 — readers and the read-only views (waves B, C, `cli`)
 
-- [ ] All wave B and C boxes ticked, plus `cli`
-- [ ] Parity byte-identical: `standup`, `standup -a`, `standup --since`, `standup <repo>`, `cost`, `cost <repo>`, `session <handle>` with `--tools`, `--thinking`, `--raw`, every `--json`
-- [ ] Parity byte-identical: every error path (ambiguous handle, unknown repo, outside the **Scan Universe**, commit hash handed to `session`)
-- [ ] Parity: `diff`, `diff --stat`, `diff @<hash>`, `-U`, `-W`
-- [ ] Cold and warm cache both match; corrupt and newer-schema cache DB recover silently
+- [x] All wave B and C boxes ticked, plus `cli`
+- [x] Parity byte-identical: `standup`, `standup -a`, `standup --since`, `standup <repo>`, `cost`, `cost <repo>`, `session <handle>` with `--tools`, `--thinking`, `--raw`, every `--json`
+- [x] Parity byte-identical: every error path (ambiguous handle, unknown repo, outside the **Scan Universe**, commit hash handed to `session`)
+- [x] Parity: `diff`, `diff --stat`, `diff @<hash>`, `-U`, `-W`
+- [x] Cold and warm cache both match; corrupt and newer-schema cache DB recover silently
 
 ### Phase 3 — LLM passes
 
-- [ ] Wave D generators and `install` ticked
+- [x] Wave D generators and `install` ticked
 - [ ] § 8 D1 resolved and recorded in ADR 0003 § the LLM-pass seam
-- [ ] Brief written by Rust is read by Python and the reverse; same for Audits
+- [x] Brief written by Rust is read by Python and the reverse; same for Audits
 - [ ] `_brief` hidden entry point works from the Stop hook; stays out of `-h`
 - [ ] One real `standup audit` and one real brief generation run by Arj (paid; *ask* first)
 
 ### Phase 4 — the Watch
 
-- [ ] `watchstream` and `watchrow` ticked; Feed Event sequences match Python on scripted fixtures
+- [x] `watchstream` and `watchrow` ticked; Feed Event sequences match Python on scripted fixtures
 - [ ] `watchui` layout matches the redesign specs referenced in memory (`watch-redesign-specs`); pass 2 (colour) wins over pass 1
-- [ ] Every key in `docs/watch-manual.md` works; every marking renders
-- [ ] No modal states: no pause, no buffering; sticky scroll holds the view while data flows
-- [ ] Staleness bound holds: display never lags the log by more than the bound in ADR 0004
-- [ ] Code surface stays neutral: selection rides the lane, bodies are never washed
+- [x] Every key in `docs/watch-manual.md` works; every marking renders
+- [x] No modal states: no pause, no buffering; sticky scroll holds the view while data flows
+- [x] Staleness bound holds: display never lags the log by more than the bound in ADR 0004
+- [x] Code surface stays neutral: selection rides the lane, bodies are never washed
 - [ ] Arj runs both Watches side by side on a live session and signs off (*ask*)
 
 ### Phase 5 — cutover
@@ -228,9 +228,10 @@ Exit: both harness layers run; Rust binary prints a version.
 
 ## 9. Tests not ported, with reasons
 
-_(empty — fill as decisions are made; a test dropped without a line here is a bug)_
 
-- `test_artifacts.py::test_both_artifacts_render_as_marked_claims` is not in `rust/tests/artifacts.rs`: every assertion is about rendered text; its Transcript half lives in `rust/tests/transcript.rs`; the `audit` view half is owed by the `cli` port, not dropped.
+- `test_watch_rows.py`'s containment case (checks `sys.modules` in a subprocess) is replaced by a source scan: `rust/src/watchrow.rs` names no `ratatui`, `crossterm`, `termout` or `theme`.
+- Tests that monkeypatch `parse_log` to prove a warm read: Rust overwrites the log with same-length blanks and restores its mtime instead.
+- `docs/watch-manual.md` § 7 (troubleshooting) and § 8 (one-page key reference) have no tests of their own: neither is a key or marking table, and both restate rows already covered.
 - `test_module_surfaces.py` (2) checks Python import surfaces; replace with Rust `pub` visibility review rather than a 1:1 port.
 
 ## 10. Known traps
@@ -266,3 +267,8 @@ _(one line per ticked box: date, box, verify command, result)_
 - 2026-12-03 `watchstream` `cargo test --test watch_stream --test watch_claims --test watch_git --test watch_worktrees --test watch_activity` → 14 + 7 + 9 + 7 + 10 passed (all 42 Python cases). `SequenceMatcher` hand-port matches CPython on 260 cases (38 where autojunk changes the answer).
 - 2026-12-03 `watchrow` `cargo test --test watch_rows` → 25 passed.
 - 2026-12-03 `watchui` `cargo test --test watch_render --test watch_manual` → 11 + 61 passed on `TestBackend`; 3 full-screen goldens match the Python app. Not yet run on a real terminal; the Phase 4 boxes stay open until `cli` launches it and Arj signs off. Deliberate deviation: PageDown at the bottom keeps following (Textual released it).
+- 2026-12-03 `cli` `cargo test --test cli_grammar --test json_payload` → all cases; `parity/run_parity.sh -j 8` (orchestrator's own run) → `cases: 148 · PASS 148 · FAIL 0 · variants differing: 0/1776`. Help is byte-identical too (a port of CPython 3.14's `HelpFormatter`), so § 8 D5's relaxation was not needed.
+- 2026-12-03 Phase 2 parity boxes: the same run covers inbox, `-a`, `--since`, drill-down, `cost`, `session` (`--tools`/`--thinking`/`--raw`), every `--json`, `diff` (+ `--stat`, `@<hash>`, `-U`, `-W`), 26 error paths, cold then warm cache. Corrupt and newer-schema cache recovery: `cargo test --test cache`.
+- 2026-12-03 Phase 3: Brief and Audit files byte-identical in both directions (`cargo test --test brief --test audit --test auditgen`). OPEN: § 8 D1 (Agent SDK transport is a stub: a real `standup-rs audit` fails with a named error), `_brief` not yet exercised from a real Stop hook, the paid real runs.
+- 2026-12-03 Phase 4: `cargo test --test watch_manual --test watch_render` → 61 + 11 on `TestBackend` (keys, markings, no-pause, staleness bound, selection band in the lane only). Real-terminal smoke on a pty over the `mixed-with-worktrees` fixture: Rust and Python print the same parting snapshot. OPEN: layout vs the redesign specs (not checked against the design project), Arj's side-by-side sign-off.
+- 2026-12-03 Full suite at this point: `cargo test` → 743 passed, 0 failed, 0 ignored; `cargo clippy --all-targets -- -D warnings` clean; `uv run pytest -q` → 339 passed; ADR citation check → empty diff.

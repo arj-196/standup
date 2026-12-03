@@ -99,7 +99,7 @@ Run requirements — each removes a source of diff that is not a behaviour diff:
 | `sqlite3` | `rusqlite` (`bundled`) | § the separate cache file |
 | `zlib` | `flate2` | cache blobs only |
 | `re` | `regex` | `fancy-regex` only for a pattern needing look-around |
-| `shlex` | `shlex` | |
+| `shlex` | none | `shlex.quote` is a private twin in `codex_logs` (the crate's quoting is not guaranteed to match Python's byte for byte) |
 | `subprocess` git | `std::process::Command` | **only** way git is run; `gitstate` stays the only module that runs it |
 | `ThreadPoolExecutor` | `std::thread::scope` or `rayon` | result order preserved |
 | `datetime` | **`chrono`** | the one datetime crate, used everywhere; `jiff` not used |
