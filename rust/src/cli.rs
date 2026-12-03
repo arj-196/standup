@@ -46,6 +46,8 @@ use crate::termout::{self, Style};
 use crate::theme::{Depth, Theme};
 use crate::transcript;
 use crate::universe::{self, LookupError, Universe, UniverseError};
+use crate::watchstream;
+use crate::watchui;
 
 /// the Recent Window (ADR 0001 § the Recent Window); `--since` overrides
 pub const RECENT_WINDOW_DAYS: i64 = 7;
@@ -2504,15 +2506,48 @@ fn cmd_diff(argv: &[String], env: &Env, out: &mut dyn Write, err: &mut dyn Write
 
 fn cmd_watch(argv: &[String], env: &Env, out: &mut dyn Write, err: &mut dyn Write) -> ViewResult {
     let args = parse_or_exit!(watch_parser(), argv, env, out, err);
-    let _ = args;
-    // TODO(docs/rust-port-plan.md § 7 Phase 4): `watchstream`/`watchui` are
-    // unported. Python's flow from here: refuse a non-terminal stdout
-    // ("standup watch: needs an interactive terminal", exit 1), `parse_window`
-    // the --since, discover the WatchStream inside the Universe (WatchError →
-    // stderr, exit 1), close the Universe, run the UI with wrap = !--no-wrap,
-    // print the parting snapshot.
-    let _ = writeln!(err, "standup-rs: watch is not yet ported");
-    Ok(2)
+
+    if !env.stdout_tty {
+        let _ = writeln!(err, "standup watch: needs an interactive terminal");
+        return Ok(1);
+    }
+
+    let window = match args.value("since") {
+        Some(raw) => Some(parse_window(&raw)?),
+        None => None,
+    };
+    let repo = args.value("repo").unwrap_or_else(|| ".".to_string());
+
+    // the Universe closes before the Watch runs: it is read to resolve the
+    // repo and pick up the Live Sessions, and a live view must not hold the
+    // Derived Cache open for the minutes it stays on screen. The inner block
+    // is that `with`: `u` is dropped (and the cache flushed) at its brace.
+    let stream = {
+        let u = args.open(env)?;
+        let opts = watchstream::WatchOpts {
+            quiet: args.flag("quiet"),
+            live_window: window,
+            briefs: env.briefs(),
+            ..Default::default()
+        };
+        match watchstream::WatchStream::discover(&u, &repo, opts) {
+            Ok(stream) => stream,
+            Err(e) => {
+                let _ = writeln!(err, "{e}");
+                return Ok(1);
+            }
+        }
+    };
+    match watchui::run_watch(stream, !args.flag("no_wrap")) {
+        Ok(snapshot) => {
+            print(out, &snapshot);
+            Ok(0)
+        }
+        Err(e) => {
+            let _ = writeln!(err, "standup watch: {e}");
+            Ok(1)
+        }
+    }
 }
 
 fn cmd_install(sub: &str, argv: &[String], env: &Env, out: &mut dyn Write, err: &mut dyn Write) -> ViewResult {
