@@ -269,10 +269,9 @@ fn reader_version() -> i64 {
     logs::READER_VERSION
 }
 
-/// `loops.DETECTOR_VERSION`, owned by `loops`. Held here only until `loops`
-/// is ported: then this body becomes `crate::loops::DETECTOR_VERSION`.
+/// `loops.DETECTOR_VERSION`, owned by `loops`.
 fn detector_version() -> i64 {
-    4
+    crate::loops::DETECTOR_VERSION
 }
 
 pub const SESSIONS: Derivation = Derivation {
