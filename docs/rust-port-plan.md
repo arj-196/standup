@@ -119,15 +119,15 @@ Lines are Python lines. Tick when unit tests and, where listed, parity pass.
 
 ### Wave A — no internal imports
 
-- [ ] `models` (152) — structs for Session, RepoEntry, Commit. Verify: compiles; used by wave B tests
-- [ ] `rates` (120) — **Rate Card**. Verify: rate cases from `test_cost.py`
-- [ ] `handles` (193) — **Session Handle** / **Project Handle** matcher. Verify: `test_universe.py` handle cases, `test_cli_grammar.py`
-- [ ] `termout` (165) — plain-terminal styling, width, `NO_COLOR`. Verify: unit tests for clamp and style
-- [ ] `toolcalls` (140) — **Call** header rendering. Verify: `test_watch_rows.py` call cases
-- [ ] `unidiff` (281) — unified-diff parser. Verify: `test_unidiff.py` (14)
-- [ ] `theme` (167) — roles and colours. Verify: unit tests for role → style
-- [ ] `artifacts` (275) — durable Artifact store. Verify: `test_artifacts.py` (16)
-- [ ] `llmpass` (192) — the **LLM Pass** seam as a trait with a fake transport. Verify: `test_llm_passes.py` (8)
+- [x] `models` (152) — structs for Session, RepoEntry, Commit. Verify: compiles; used by wave B tests
+- [x] `rates` (120) — **Rate Card**. Verify: rate cases from `test_cost.py`
+- [x] `handles` (193) — **Session Handle** / **Project Handle** matcher. Verify: `test_universe.py` handle cases, `test_cli_grammar.py`
+- [x] `termout` (165) — plain-terminal styling, width, `NO_COLOR`. Verify: unit tests for clamp and style
+- [x] `toolcalls` (140) — **Call** header rendering. Verify: `test_watch_rows.py` call cases
+- [x] `unidiff` (281) — unified-diff parser. Verify: `test_unidiff.py` (14)
+- [x] `theme` (167) — roles and colours. Verify: unit tests for role → style
+- [x] `artifacts` (275) — durable Artifact store. Verify: `test_artifacts.py` (16)
+- [x] `llmpass` (192) — the **LLM Pass** seam as a trait with a fake transport. Verify: `test_llm_passes.py` (8)
 
 ### Wave B — readers
 
@@ -135,7 +135,7 @@ Lines are Python lines. Tick when unit tests and, where listed, parity pass.
 - [ ] `logs` (648) — the one log reader and typed reading. Verify: via dialect tests
 - [ ] `claude_logs` (612). Verify: `test_claude_logs.py` (21)
 - [ ] `codex_logs` (503). Verify: `test_codex_logs.py` (21)
-- [ ] `gitstate` (357). Verify: `test_gitstate.py` (17)
+- [x] `gitstate` (357). Verify: `test_gitstate.py` (17)
 - [ ] `fragments` (229). Verify: covered by `test_attributed_diff.py`
 - [ ] `loops` (273) — **Loop** detector. Verify: `test_loops.py` (4)
 - [ ] `brief` (91), `audit` (93) — artifact models. Verify: `test_artifacts.py` round-trips; files byte-identical to Python's
@@ -167,19 +167,19 @@ Lines are Python lines. Tick when unit tests and, where listed, parity pass.
 
 ### Phase 0 — foundations
 
-- [ ] P0-1 Install toolchain check (`cargo --version`); if missing, stop and tell Arj. Create `rust/` crate, pin crate versions, choose the datetime crate.
-- [ ] P0-2 Write ADR `0008-the-rust-port.md`: why, the 1:1 module rule, parity bar (§ 4), rejected alternatives (`git2`, PyO3 hybrid, big-bang rewrite). Add to `docs/adr/README.md`; extend the citation check to `rust/`.
-- [ ] P0-3 `parity/build_corpus.py`: reuse `tests/support` builders to write at least these fixture homes — empty, claude-only, codex-only, mixed with worktrees, **Remoteless Repo**, unpushed, unattributed dirt, subagent-heavy cost, briefs fresh and stale, audits present.
-- [ ] P0-4 Clock seam: Python has none (`datetime.now(timezone.utc)` is called directly in `cli`, `artifacts`, `briefgen`, `auditgen`, `logs`, `watchstream`, `watchui`). Add one `clock.now()` honouring `STANDUP_NOW`, route every call through it. Verify: `uv run pytest` green, output unchanged without the variable.
-- [ ] P0-5 `parity/run_parity.sh` with a `--python-only` self-check that proves the corpus is deterministic (two Python runs diff clean).
-- [ ] P0-6 Capture `standup -h` and every `standup <sub> -h` as the help baseline.
+- [x] P0-1 Install toolchain check (`cargo --version`); if missing, stop and tell Arj. Create `rust/` crate, pin crate versions, choose the datetime crate.
+- [x] P0-2 Write ADR `0008-the-rust-port.md`: why, the 1:1 module rule, parity bar (§ 4), rejected alternatives (`git2`, PyO3 hybrid, big-bang rewrite). Add to `docs/adr/README.md`; extend the citation check to `rust/`.
+- [x] P0-3 `parity/build_corpus.py`: reuse `tests/support` builders to write at least these fixture homes — empty, claude-only, codex-only, mixed with worktrees, **Remoteless Repo**, unpushed, unattributed dirt, subagent-heavy cost, briefs fresh and stale, audits present.
+- [x] P0-4 Clock seam: Python has none (`datetime.now(timezone.utc)` is called directly in `cli`, `artifacts`, `briefgen`, `auditgen`, `logs`, `watchstream`, `watchui`). Add one `clock.now()` honouring `STANDUP_NOW`, route every call through it. Verify: `uv run pytest` green, output unchanged without the variable.
+- [x] P0-5 `parity/run_parity.sh` with a `--python-only` self-check that proves the corpus is deterministic (two Python runs diff clean).
+- [x] P0-6 Capture `standup -h` and every `standup <sub> -h` as the help baseline.
 
 Exit: both harness layers run; Rust binary prints a version.
 
 ### Phase 1 — pure core (wave A)
 
-- [ ] All wave A boxes ticked
-- [ ] `cargo clippy -- -D warnings` clean
+- [x] All wave A boxes ticked
+- [x] `cargo clippy -- -D warnings` clean
 
 ### Phase 2 — readers and the read-only views (waves B, C, `cli`)
 
@@ -230,6 +230,7 @@ Exit: both harness layers run; Rust binary prints a version.
 
 _(empty — fill as decisions are made; a test dropped without a line here is a bug)_
 
+- `test_artifacts.py::test_both_artifacts_render_as_marked_claims` is not in `rust/tests/artifacts.rs`: every assertion is about rendered text; it is owed by the `transcript`/`render`/`cli` ports, not dropped.
 - `test_module_surfaces.py` (2) checks Python import surfaces; replace with Rust `pub` visibility review rather than a 1:1 port.
 
 ## 10. Known traps
@@ -246,3 +247,12 @@ _(empty — fill as decisions are made; a test dropped without a line here is a 
 ## Log
 
 _(one line per ticked box: date, box, verify command, result)_
+
+- 2026-12-03 P0-1 `cargo build && cargo test && cargo clippy --all-targets -- -D warnings && standup-rs --version` → `standup-rs 0.1.0`. cargo lives in `~/.cargo/bin`, not on PATH. Datetime crate: chrono.
+- 2026-12-03 P0-2 pinned citation check in `docs/adr/README.md` § Numbering (now covers `rust/`) → empty diff.
+- 2026-12-03 P0-4 `uv run pytest -q` → 339 passed; the only `datetime.now` left is `clock.py`.
+- 2026-12-03 P0-3 `parity/build_corpus.py --hash` twice → identical hash (11 fixture homes).
+- 2026-12-03 P0-5 `parity/run_parity.sh --python-only` → 148/148 PASS, 0/1776 variants differ; default mode fails cleanly against the unported binary.
+- 2026-12-03 P0-6 `parity/help-baseline/` → 9 files (top level + 8 subcommands), `_brief` and `_complete` not captured.
+- 2026-12-03 wave A (`models`, `rates`, `handles`, `termout`, `theme`, `toolcalls`, `unidiff`, `artifacts` + new `clock`, `llmpass`) `cargo test && cargo clippy --all-targets -- -D warnings` → 187 passed, clippy clean. `unidiff` has 5 `#[ignore]`d cases waiting on `diffrows`/`diffview`/`watchstream`/`watchui`; `agent_sdk` transport is a stub until § 8 D1.
+- 2026-12-03 `gitstate` `cargo test --test gitstate --test harness_repos` → 21 + 5 passed. `Commit` carries `utc_offset_secs` so `--json` can print git's own offset.
