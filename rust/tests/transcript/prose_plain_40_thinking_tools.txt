@@ -1,0 +1,58 @@
+5e55a0b1  repo
+
+── you ─────────────────────────────────
+Here is the plan — first we read the
+parser, then we fix the off-by-one in
+tokenise(); a well-known, long-standing
+bug.
+
+- step one:     read
+`src/standup/claude_logs.py` carefully
+- step two: https://example.com/a/very/l
+ong/url/that/cannot/break/anywhere/at/al
+l
+   indented   line   with   runs   of
+spaces
+Café naïve — ünïcode words wrap by code
+point, not by byte -- see?
+
+── claude ──────────────────────────────  $0.09
+[thinking] weighing the tokeniser
+against the reader
+Here is the plan — first we read the
+parser, then we fix the off-by-one in
+tokenise(); a well-known, long-standing
+bug.
+
+- step one:     read
+`src/standup/claude_logs.py` carefully
+- step two: https://example.com/a/very/l
+ong/url/that/cannot/break/anywhere/at/al
+l
+   indented   line   with   runs   of
+spaces
+Café naïve — ünïcode words wrap by code
+point, not by byte -- see?
+Done — both fixed.
+  ⏺ Bash uv run pytest -q tests/test_transcript.py  {"description": …
+      command  uv run pytest -q tests/test_transcript.py
+      description  run the suite
+  ⏺ Edit /Users/arjun/Café x/repo/a.py  {"old_string": "x = 1\ny = 2…
+      file_path  /Users/arjun/Café x/repo/a.py
+      old_string  x = 1
+      y = 2
+      new_string  x = 2
+      y = 3
+      replace_all  false
+      edits[0].a  1
+      edits[1]  {}
+      meta  {}
+  ⏺ TodoWrite
+
+── you ─────────────────────────────────
+thanks
+
+        and one more thing
+
+── claude ──────────────────────────────  $0.02
+Sure.

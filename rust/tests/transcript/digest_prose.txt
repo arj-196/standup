@@ -1,0 +1,20 @@
+USER: Here is the plan — first we read the parser, then we fix the off-by-one in tokenise(); a well-known, long-standing bug.
+
+- step one:	read `src/standup/claude_logs.py` carefully
+- step two: https://example.com/a/very/long/url/that/cannot/break/anywhere/at/all
+   indented   line   with   runs   of   spaces   
+Café naïve — ünïcode words wrap by code point, not by byte -- see?
+CLAUDE: Here is the plan — first we read the parser, then we fix the off-by-one in tokenise(); a well-known, long-standing bug.
+
+- step one:	read `src/standup/claude_logs.py` carefully
+- step two: https://example.com/a/very/long/url/that/cannot/break/anywhere/at/all
+   indented   line   with   runs   of   spaces   
+Café naïve — ünïcode words wrap by code point, not by byte -- see?
+  · Bash uv run pytest -q tests/test_transcript.py  {"description": …
+  · Edit /Users/arjun/Café x/repo/a.py  {"old_string": "x = 1\ny = 2…
+  · TodoWrite
+CLAUDE: Done — both fixed.
+USER: thanks
+
+	and one more thing
+CLAUDE: Sure.

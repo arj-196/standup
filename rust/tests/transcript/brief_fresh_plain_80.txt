@@ -1,0 +1,27 @@
+1a2b3c4d  tt
+
+── ~ brief · in-progress ───────────────────────────────────────────────────────
+Teach the inbox to read a fixture end to end, without wrapping the objective
+into a wall
+
+- read a fixture
+- then the second one
+
+Here is the plan — first we read the parser, then we fix the off-by-one in
+tokenise(); a well-known, long-standing bug.
+
+- step one:     read `src/standup/claude_logs.py` carefully
+- step two:
+https://example.com/a/very/long/url/that/cannot/break/anywhere/at/all
+   indented   line   with   runs   of   spaces
+Café naïve — ünïcode words wrap by code point, not by byte -- see?
+
+  2026-03-04 · claude-haiku-4-5
+
+── you ─────────────────────────────────────────────────────────────────────────
+teach the inbox to read a fixture
+
+── claude ──────────────────────────────────────────────────────────────────────  $0.05
+Committing.
+  ⏺ Edit /tmp/tt/alpha.py
+  ⏺ Write /tmp/tt/beta.py  {"content": "print('two')\n"}

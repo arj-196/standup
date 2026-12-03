@@ -1,0 +1,12 @@
+[36m1a2b3c4d[0m  [1mtt[0m
+
+[36m── you ─────────────────────────────────────────────────────────────────────────────────────────────[0m
+teach the inbox to read a fixture
+
+[33m── claude ──────────────────────────────────────────────────────────────────────────────────────────[0m[2m  $0.05[0m
+Committing.
+[2m  ⏺ Edit /tmp/tt/alpha.py[0m
+[2m      file_path  /tmp/tt/alpha.py[0m
+[2m  ⏺ Write /tmp/tt/beta.py  {"content": "print('two')\n"}[0m
+[2m      file_path  /tmp/tt/beta.py[0m
+[2m      content  print('two')[0m

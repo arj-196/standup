@@ -1,0 +1,29 @@
+01a00000  tt  codex
+
+── you ─────────────────────────────────
+say hi then run ls
+
+── codex ───────────────────────────────  $0.07
+Hi.
+  ⏺ exec_command ls -la  {"workdir": "/tmp/tt", "max_output_tokens": 12000}
+  ⏺ notion·search standup docs
+
+── you ─────────────────────────────────
+now explain it in a long paragraph
+please
+
+── codex ───────────────────────────────  $0.04
+Here is the plan — first we read the
+parser, then we fix the off-by-one in
+tokenise(); a well-known, long-standing
+bug.
+
+- step one:     read
+`src/standup/claude_logs.py` carefully
+- step two: https://example.com/a/very/l
+ong/url/that/cannot/break/anywhere/at/al
+l
+   indented   line   with   runs   of
+spaces
+Café naïve — ünïcode words wrap by code
+point, not by byte -- see?

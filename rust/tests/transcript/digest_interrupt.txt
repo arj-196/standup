@@ -1,0 +1,5 @@
+USER: fix the parser
+[t1 ($0.02)] CLAUDE: starting on it
+  · Bash sleep 600
+INTERRUPTED BY USER
+USER: never mind, run the suite

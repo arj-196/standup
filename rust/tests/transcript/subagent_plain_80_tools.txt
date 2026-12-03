@@ -1,0 +1,6 @@
+agent-ab  tt-wt
+
+── claude ──────────────────────────────────────────────────────────────────────  $0.04
+delegated work
+  ⏺ Edit /tmp/tt-wt/a.py
+      file_path  /tmp/tt-wt/a.py

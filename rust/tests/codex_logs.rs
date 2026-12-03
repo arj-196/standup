@@ -25,6 +25,7 @@ mod home;
 #[path = "support/pyjson.rs"]
 mod pyjson;
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -34,6 +35,8 @@ use standup::cache::{self, DerivedCache, NullCache};
 use standup::codex_logs;
 use standup::logs::{self, LineReader, Roots};
 use standup::rates;
+use standup::termout::Style;
+use standup::transcript;
 
 use codex_sessions::{fixture_codex_session, CodexLog, CodexOpts, TurnOpts, MODEL};
 use home::FakeHome;
@@ -225,7 +228,7 @@ fn a_review_thread_is_no_session() {
 /// A resumed thread writes `rollout-<ts>-<parent>_<own>.jsonl` with the
 /// parent's id inside; the Session Handle is the file's own, so two files
 /// never answer to one handle. (The `transcript::resolve_handle` half of the
-/// Python case is the ignored placeholder below.)
+/// Python case is the test below.)
 #[test]
 fn a_forked_rollout_takes_its_own_id_from_the_file_name() {
     let home = FakeHome::new();
@@ -250,10 +253,27 @@ fn a_forked_rollout_takes_its_own_id_from_the_file_name() {
     assert!(fork.file_name().contains(&format!("{}_{}", parent.session_id, fork.session_id)));
 }
 
+/// The `transcript::resolve_handle` half: a handle the fork's own id answers
+/// to resolves to the fork's file, never the parent's.
 #[test]
-#[ignore = "needs transcript"]
 fn a_forked_rollout_takes_its_own_id_from_the_file_name_resolve_handle() {
-    // transcript::resolve_handle(roots, "01a00000-0000-7000-8000-00000000bb").name == fork.file_name()
+    let home = FakeHome::new();
+    let codex_dir = home.codex_dir();
+    let parent = CodexLog::new(CodexOpts::new().cwd("/tmp/tt").session_id("01a00000-0000-7000-8000-00000000aaaa"))
+        .prompt("start");
+    parent.save(&codex_dir);
+    let fork = CodexLog::new(
+        CodexOpts::new()
+            .cwd("/tmp/tt")
+            .session_id("01a00000-0000-7000-8000-00000000bbbb")
+            .forked_from(parent.session_id.clone()),
+    )
+    .prompt("continue");
+    fork.save(&codex_dir);
+
+    let roots = Roots { claude: None, codex: Some(codex_dir) };
+    let found = transcript::resolve_handle(&roots, "01a00000-0000-7000-8000-00000000bb").unwrap();
+    assert_eq!(found.file_name().unwrap().to_string_lossy(), fork.file_name());
 }
 
 #[test]
@@ -347,13 +367,40 @@ fn the_inbox_shows_a_codex_session_tagged() {}
 #[ignore = "needs cost, claude dialect"]
 fn the_cost_view_prices_both_agents_from_one_rate_card() {}
 
+/// Prompts, the agent's prose under a `codex` rule, tool one-liners through
+/// the shared renderer, and the per-turn cost — with the usage read off the
+/// line *after* the response it prices.
 #[test]
-#[ignore = "needs transcript"]
-fn the_transcript_renders_a_codex_session() {}
+fn the_transcript_renders_a_codex_session() {
+    let home = FakeHome::new();
+    let log = CodexLog::new(CodexOpts::new().cwd("/tmp/tt"))
+        .prompt("say hi then run ls")
+        .turn("Hi.")
+        .shell("ls -la")
+        .result("total 0")
+        .usage()
+        .complete()
+        .save(&home.codex_dir());
+
+    let briefs = standup::brief::STORE.rooted_at(home.standup_root());
+    let text = transcript::render_transcript_in(&log, false, false, true, &Style::new(false), 100, &briefs)
+        .unwrap();
+
+    assert!(text.contains("── you") && text.contains("say hi then run ls"));
+    assert!(text.contains("── codex") && text.contains("Hi."));
+    assert!(text.contains("⏺ exec_command ls -la"));
+    assert!(text.contains("$0.")); // priced, from the trailing usage lines
+    assert!(!text.contains("total 0")); // a result is never shown
+}
 
 #[test]
-#[ignore = "needs transcript"]
-fn the_digest_labels_the_agent() {}
+fn the_digest_labels_the_agent() {
+    let home = FakeHome::new();
+    let log = CodexLog::new(CodexOpts::new().cwd("/tmp/tt")).prompt("hello").turn("hi there").save(&home.codex_dir());
+    let text = transcript::digest(&log, 10_000, 5_000, &HashSet::new(), true);
+    assert!(text.contains("USER: hello"));
+    assert!(text.contains("] CODEX: hi there"));
+}
 
 /// The Derived Cache's liveness enumerates every root (ADR 0001 § the
 /// accelerator protocol): a Codex reading is live while its rollout is, and a

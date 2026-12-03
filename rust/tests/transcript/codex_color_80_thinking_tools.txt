@@ -1,0 +1,27 @@
+[36m01a00000[0m  [1mtt[0m  [2mcodex[0m
+
+[36m── you ─────────────────────────────────────────────────────────────────────────[0m
+say hi then run ls
+
+[33m── codex ───────────────────────────────────────────────────────────────────────[0m[2m  $0.07[0m
+[thinking] **Planning the change**
+Hi.
+[2m  ⏺ exec_command ls -la  {"workdir": "/tmp/tt", "max_output_tokens": 12000}[0m
+[2m      cmd  ls -la[0m
+[2m      workdir  /tmp/tt[0m
+[2m      max_output_tokens  12000[0m
+[2m  ⏺ notion·search standup docs[0m
+[2m      query  standup docs[0m
+
+[36m── you ─────────────────────────────────────────────────────────────────────────[0m
+now explain it in a long paragraph please
+
+[33m── codex ───────────────────────────────────────────────────────────────────────[0m[2m  $0.04[0m
+Here is the plan — first we read the parser, then we fix the off-by-one in
+tokenise(); a well-known, long-standing bug.
+
+- step one:     read `src/standup/claude_logs.py` carefully
+- step two:
+https://example.com/a/very/long/url/that/cannot/break/anywhere/at/all
+   indented   line   with   runs   of   spaces
+Café naïve — ünïcode words wrap by code point, not by byte -- see?

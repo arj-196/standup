@@ -1,0 +1,9 @@
+1a2b3c4d  tt
+
+── you ─────────────────────────────────────────────────────────────────────────
+teach the inbox to read a fixture
+
+── claude ──────────────────────────────────────────────────────────────────────  $0.05
+Committing.
+  ⏺ Edit /tmp/tt/alpha.py
+  ⏺ Write /tmp/tt/beta.py  {"content": "print('two')\n"}
