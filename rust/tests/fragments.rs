@@ -429,7 +429,6 @@ fn load_is_once_per_session() {
 /// projected, matched. Needs the real `claude_logs` dialect, which is still
 /// the stub at the time this module was ported.
 #[test]
-#[ignore = "needs the claude_logs port: its dialect is still a stub"]
 fn a_session_log_on_disk_attributes_a_hunk() {
     use serde_json::json;
 
