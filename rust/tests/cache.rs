@@ -345,7 +345,6 @@ fn the_rows_of_a_session_that_is_gone_are_pruned() {
 /// enumerate through `logs::session_log_ids`, `LOGS` through
 /// `logs::readable_log_ids`, both of which dispatch to the dialects.
 #[test]
-#[ignore = "needs the claude_logs port: the dialect enumerates Session logs and subagent transcripts"]
 fn the_real_declarations_prune_through_the_dialects() {
     let h = home();
     let sid = "1a2b3c4d-0000-4000-8000-000000000001";
