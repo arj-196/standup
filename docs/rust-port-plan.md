@@ -131,24 +131,24 @@ Lines are Python lines. Tick when unit tests and, where listed, parity pass.
 
 ### Wave B — readers
 
-- [ ] `cache` (454) — **Derived Cache**, `Derivation` protocol, `NullCache`. Verify: `test_cache_protocol.py` (9)
-- [ ] `logs` (648) — the one log reader and typed reading. Verify: via dialect tests
-- [ ] `claude_logs` (612). Verify: `test_claude_logs.py` (21)
-- [ ] `codex_logs` (503). Verify: `test_codex_logs.py` (21)
+- [x] `cache` (454) — **Derived Cache**, `Derivation` protocol, `NullCache`. Verify: `test_cache_protocol.py` (9)
+- [x] `logs` (648) — the one log reader and typed reading. Verify: via dialect tests
+- [x] `claude_logs` (612). Verify: `test_claude_logs.py` (21)
+- [x] `codex_logs` (503). Verify: `test_codex_logs.py` (21)
 - [x] `gitstate` (357). Verify: `test_gitstate.py` (17)
-- [ ] `fragments` (229). Verify: covered by `test_attributed_diff.py`
-- [ ] `loops` (273) — **Loop** detector. Verify: `test_loops.py` (4)
-- [ ] `brief` (91), `audit` (93) — artifact models. Verify: `test_artifacts.py` round-trips; files byte-identical to Python's
-- [ ] `tests/support` twins: sessions, codex_sessions, repos, llm. Verify: `test_harness.py` (15)
+- [x] `fragments` (229). Verify: covered by `test_attributed_diff.py`
+- [x] `loops` (273) — **Loop** detector. Verify: `test_loops.py` (4)
+- [x] `brief` (91), `audit` (93) — artifact models. Verify: `test_artifacts.py` round-trips; files byte-identical to Python's
+- [x] `tests/support` twins: sessions, codex_sessions, repos, llm. Verify: `test_harness.py` (15)
 
 ### Wave C — joins and views
 
-- [ ] `join` (135). Verify: `test_inbox_cache.py`
+- [x] `join` (135). Verify: `test_inbox_cache.py`
 - [ ] `universe` (321) — **Scan Universe**. Verify: `test_universe.py` (15)
 - [ ] `cost` (299). Verify: `test_cost.py` (14), `test_cost_golden.py` (4)
 - [ ] `transcript` (327). Verify: `test_transcript.py` (2)
 - [ ] `render` (464) — inbox and drill-down. Verify: parity `inbox`
-- [ ] `diffrows` (238) — shared diff row shape. Verify: `test_watch_render.py` row cases
+- [x] `diffrows` (238) — shared diff row shape. Verify: `test_watch_render.py` row cases
 - [ ] `diffview` (580) — **Attributed Diff**. Verify: `test_attributed_diff.py` (8)
 
 ### Wave D — CLI and generators
@@ -256,3 +256,5 @@ _(one line per ticked box: date, box, verify command, result)_
 - 2026-12-03 P0-6 `parity/help-baseline/` → 9 files (top level + 8 subcommands), `_brief` and `_complete` not captured.
 - 2026-12-03 wave A (`models`, `rates`, `handles`, `termout`, `theme`, `toolcalls`, `unidiff`, `artifacts` + new `clock`, `llmpass`) `cargo test && cargo clippy --all-targets -- -D warnings` → 187 passed, clippy clean. `unidiff` has 5 `#[ignore]`d cases waiting on `diffrows`/`diffview`/`watchstream`/`watchui`; `agent_sdk` transport is a stub until § 8 D1.
 - 2026-12-03 `gitstate` `cargo test --test gitstate --test harness_repos` → 21 + 5 passed. `Commit` carries `utc_offset_secs` so `--json` can print git's own offset.
+- 2026-12-03 wave B (`cache`, `logs`, `claude_logs`, `codex_logs`, `fragments`, `loops`, `brief`, `audit`, support twins `sessions`/`codex_sessions`/`repos`/`llm`/`home`/`pyjson`) `cargo test && cargo clippy --all-targets -- -D warnings` → all green. Brief/Audit files byte-identical to Python's in both directions; 16 builder goldens byte-identical. `codex_logs` keeps 10 `#[ignore]`d cases owed by `transcript`/`universe`/`cost`/`cli`/`watchstream`. Rust cache file: `~/.standup/cache/cache-rs.db`.
+- 2026-12-03 `join` `cargo test --test join` → 10 passed, 3 ignored (the byte-identical inbox cases, owed by `cli`). `diffrows` `cargo test --test diffrows` → 16 passed.
