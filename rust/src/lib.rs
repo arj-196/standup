@@ -20,15 +20,15 @@ pub mod artifacts;
 pub mod llmpass;
 
 // Wave B — readers
-// pub mod cache;
-// pub mod logs;
-// pub mod claude_logs;
-// pub mod codex_logs;
-// pub mod gitstate;
-// pub mod fragments;
-// pub mod loops;
-// pub mod brief;
-// pub mod audit;
+pub mod cache;
+pub mod logs;
+pub mod claude_logs;
+pub mod codex_logs;
+pub mod gitstate;
+pub mod fragments;
+pub mod loops;
+pub mod brief;
+pub mod audit;
 
 // Wave C — joins and views
 // pub mod join;
