@@ -26,7 +26,9 @@ pub struct Brief {
     pub session_id: String,
     pub objective: String,
     pub status: Option<String>,
-    pub generated: Option<DateTime<Utc>>,
+    /// Python's `generated` is a `datetime`, naive or aware (a hand edit may drop
+    /// the offset), so it is a [`Timestamp`], not a `DateTime<Utc>`.
+    pub generated: Option<crate::clock::Timestamp>,
     pub model: Option<String>,
     pub body: String,
     pub stale: bool,
