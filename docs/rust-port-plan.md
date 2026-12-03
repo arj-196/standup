@@ -159,9 +159,9 @@ Lines are Python lines. Tick when unit tests and, where listed, parity pass.
 
 ### Wave E — the Watch
 
-- [ ] `watchstream` (1,058) — tailer, git watcher, Feed Events, **Activity State**. Verify: `test_watch_stream.py` (11), `test_watch_claims.py` (7), `test_watch_git.py` (7), `test_watch_worktrees.py` (7), `test_watch_activity.py` (10)
-- [ ] `watchrow` (262). Verify: `test_watch_rows.py` (22)
-- [ ] `watchui` (1,531) — ratatui app. Verify: `test_watch_render.py` (8) ported onto `ratatui::backend::TestBackend`; manual tables
+- [x] `watchstream` (1,058) — tailer, git watcher, Feed Events, **Activity State**. Verify: `test_watch_stream.py` (11), `test_watch_claims.py` (7), `test_watch_git.py` (7), `test_watch_worktrees.py` (7), `test_watch_activity.py` (10)
+- [x] `watchrow` (262). Verify: `test_watch_rows.py` (22)
+- [x] `watchui` (1,531) — ratatui app. Verify: `test_watch_render.py` (8) ported onto `ratatui::backend::TestBackend`; manual tables
 
 ## 7. Phases
 
@@ -263,3 +263,6 @@ _(one line per ticked box: date, box, verify command, result)_
 - 2026-12-03 `diffview` `cargo test --test diffview` → 15 passed; NO_COLOR byte-identical on the 22 non-error `diff-*` cases (scratch driver). Colour downgrade (truecolor → 256 → 16) ported from rich.
 - 2026-12-03 `render` `cargo test --test render` → 33 passed; 276/276 inbox/drill/cost variants match Python (scratch driver; coloured `cost` needs cli's no-trailing-newline pager write).
 - 2026-12-03 `briefgen`, `auditgen`, `install` `cargo test --test briefgen --test auditgen --test install` → 17 + 9 + 9 passed. Stored Audit and every pass prompt byte-identical to Python. Real `audit` fails cleanly until § 8 D1.
+- 2026-12-03 `watchstream` `cargo test --test watch_stream --test watch_claims --test watch_git --test watch_worktrees --test watch_activity` → 14 + 7 + 9 + 7 + 10 passed (all 42 Python cases). `SequenceMatcher` hand-port matches CPython on 260 cases (38 where autojunk changes the answer).
+- 2026-12-03 `watchrow` `cargo test --test watch_rows` → 25 passed.
+- 2026-12-03 `watchui` `cargo test --test watch_render --test watch_manual` → 11 + 61 passed on `TestBackend`; 3 full-screen goldens match the Python app. Not yet run on a real terminal; the Phase 4 boxes stay open until `cli` launches it and Arj signs off. Deliberate deviation: PageDown at the bottom keeps following (Textual released it).
