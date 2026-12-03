@@ -40,11 +40,11 @@ pub mod diffrows;
 pub mod diffview;
 
 // Wave D — CLI and generators (`cli` is live above)
-// pub mod briefgen;
-// pub mod auditgen;
-// pub mod install;
+pub mod briefgen;
+pub mod auditgen;
+pub mod install;
 
 // Wave E — the Watch
-// pub mod watchstream;
-// pub mod watchrow;
-// pub mod watchui;
+pub mod watchstream;
+pub mod watchrow;
+pub mod watchui;
