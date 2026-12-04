@@ -948,9 +948,17 @@ pub fn parse_log(path: &Path) -> ParsedLog {
     logs::walk(&mut Reader::new(path), path, session)
 }
 
-/// One rollout's inbox facts, through the Derived Cache. No prefilter: a
+/// One rollout's inbox facts, computed: pure, no cache. No prefilter: a
 /// rollout's facts ride lines a cheap scan cannot tell apart, and the full
 /// reading's row is the one the other views ask for anyway.
+pub fn scan_session(log: &Path, stamp: &Stamp) -> Session {
+    let t0 = std::time::Instant::now();
+    let s = parse_log(log).session;
+    crate::prof::add("codex.parse_log(MISS)", t0.elapsed().as_nanos(), stamp.size as u64);
+    s
+}
+
+/// One rollout's inbox facts, through the Derived Cache.
 pub fn swept_session(log: &Path, stamp: &Stamp, cache: &mut dyn DerivedCache) -> Session {
     let sid = session_id_of(log);
     let log_path = logs::path_str(log);
@@ -958,7 +966,7 @@ pub fn swept_session(log: &Path, stamp: &Stamp, cache: &mut dyn DerivedCache) ->
         &cache::SESSIONS,
         &cache_id(log),
         Some(stamp),
-        || parse_log(log).session,
+        || scan_session(log, stamp),
         |row| logs::session_from_cache(&sid, &log_path, Some(stamp.mtime), &row),
         |s| Some(logs::session_to_cache(s)),
     )
@@ -992,6 +1000,9 @@ impl DialectModule for CodexLogs {
     }
     fn swept_session(&self, log: &Path, stamp: &Stamp, cache: &mut dyn DerivedCache) -> Session {
         swept_session(log, stamp, cache)
+    }
+    fn scan_session(&self, log: &Path, stamp: &Stamp) -> Session {
+        scan_session(log, stamp)
     }
 }
 

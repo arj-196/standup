@@ -666,3 +666,44 @@ fn the_views_above_cover_every_declaration() {
         .collect();
     assert_eq!(empty, Vec::<&str>::new());
 }
+
+/// The prune's live-key walk starts when the sweep calls `prune()` (so it can
+/// run beside the view's git work) and is collected at `flush`
+/// (ADR 0001 § the accelerator protocol). That makes the live set a snapshot
+/// taken *some time between the two*, so a log that appears or disappears in
+/// that window may or may not be in it. Either way it is only ever a cache
+/// miss, never a wrong answer — and what was on disk throughout is always
+/// kept, and what is gone by the next run is always pruned.
+#[test]
+fn the_prune_snapshot_never_drops_a_live_log_and_a_gone_one_goes_by_the_next_run() {
+    let h = home();
+    let (kept, gone, born) = (
+        "1a2b3c4d-0000-4000-8000-000000000001",
+        "1a2b3c4d-0000-4000-8000-000000000002",
+        "1a2b3c4d-0000-4000-8000-000000000003",
+    );
+    let kept_log = save_log(&h.projects, kept);
+    let gone_log = save_log(&h.projects, gone);
+
+    let mut c = cache::open_cache_at(&h.db);
+    for (sid, log) in [(kept, &kept_log), (gone, &gone_log)] {
+        c.derive_value(&cache::SESSIONS, sid, Some(&Stamp::of(log).unwrap()), || json!({"agent": "claude"}));
+    }
+    c.prune(&Roots::from(h.projects.as_path()));
+    // between the sweep and the flush: one log appears and gets a row,
+    // another disappears
+    let born_log = save_log(&h.projects, born);
+    c.derive_value(&cache::SESSIONS, born, Some(&Stamp::of(&born_log).unwrap()), || json!({"agent": "claude"}));
+    fs::remove_file(&gone_log).unwrap();
+    c.flush();
+
+    let first = session_rows(&h.db, "sessions");
+    assert!(first.contains(&kept.to_string()), "a log on disk throughout is never pruned: {first:?}");
+
+    let mut c = cache::open_cache_at(&h.db);
+    c.prune(&Roots::from(h.projects.as_path()));
+    c.flush();
+    let second = session_rows(&h.db, "sessions");
+    assert!(second.contains(&kept.to_string()));
+    assert!(!second.contains(&gone.to_string()), "a deleted log is pruned by the next run: {second:?}");
+}

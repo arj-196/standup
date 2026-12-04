@@ -54,6 +54,53 @@ pub const DIFF_FLAGS: [&str; 3] = ["--no-color", "--no-ext-diff", "--find-rename
 /// `subprocess.run(..., timeout=15)`.
 const GIT_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// The program every git question runs: `git`, as `PATH` names it — except on
+/// macOS, where `PATH` usually reaches `/usr/bin/git`, which is not git but a
+/// stub that looks up the active developer directory and re-executes the real
+/// binary from it. Doing that lookup ourselves, once, answers the same
+/// question that stub answers for each of the several hundred spawns a scan
+/// makes (it measured at roughly half the wall time of the whole inbox).
+///
+/// It is the *same executable* the stub would have run, found by asking the
+/// stub's own question (`xcode-select -p`); anything unexpected — another git
+/// first on `PATH`, no answer, no git in that directory — leaves plain `git`,
+/// which is the old behaviour exactly (ADR 0008 § the dependency mapping).
+///
+/// `OnceLock` is a cell that is filled by the first caller and read by every
+/// later one, from any thread.
+fn git_program() -> &'static std::ffi::OsStr {
+    static PROGRAM: std::sync::OnceLock<std::ffi::OsString> = std::sync::OnceLock::new();
+    PROGRAM.get_or_init(|| resolve_git_program().unwrap_or_else(|| "git".into())).as_os_str()
+}
+
+fn resolve_git_program() -> Option<std::ffi::OsString> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let is_exe = |p: &Path| p.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+        // what `git` means to a spawn: the first executable of that name on PATH
+        let on_path = std::env::split_paths(&std::env::var_os("PATH")?)
+            .map(|d| d.join("git"))
+            .find(|p| is_exe(p))?;
+        if on_path != Path::new("/usr/bin/git") {
+            return None;
+        }
+        // `xcode-select -p` is the stub's own question (it honours
+        // `$DEVELOPER_DIR` and the machine's link, or its default), asked once.
+        let printed = Command::new("/usr/bin/xcode-select").arg("-p").stdin(Stdio::null()).output().ok()?;
+        if !printed.status.success() {
+            return None;
+        }
+        let dev = PathBuf::from(String::from_utf8(printed.stdout).ok()?.trim_end_matches('\n'));
+        let real = dev.join("usr/bin/git");
+        is_exe(&real).then(|| real.into_os_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        None
+    }
+}
+
 // --------------------------------------------------------------------------
 // Python twins: the string and path semantics the Python build relies on
 // --------------------------------------------------------------------------
@@ -220,7 +267,18 @@ fn py_isoformat_utc(dt: &DateTime<Utc>) -> String {
 /// a spawn failure (no `git` on `PATH`), a non-zero exit, or outrunning the
 /// 15 s timeout (the child is killed) all answer `None`.
 fn git(path: &str, args: &[&str]) -> Option<String> {
-    let mut child = Command::new("git")
+    let t0 = Instant::now();
+    let r = git_inner(path, args);
+    crate::prof::add_lazy(
+        || format!("git {}", args.iter().take(2).copied().collect::<Vec<_>>().join(" ")),
+        t0.elapsed().as_nanos(),
+        1,
+    );
+    r
+}
+
+fn git_inner(path: &str, args: &[&str]) -> Option<String> {
+    let mut child = Command::new(git_program())
         .arg("-C")
         .arg(path)
         .args(args)
@@ -246,7 +304,11 @@ fn git(path: &str, args: &[&str]) -> Option<String> {
     });
 
     let deadline = Instant::now() + GIT_TIMEOUT;
-    let mut pause = Duration::from_millis(1);
+    // Poll `try_wait` finely: a typical git question answers in ten
+    // milliseconds, and a coarse back-off (it used to climb to 20 ms) leaves each
+    // answer waiting on the poll rather than on git. A hundred polls a second
+    // to a thousand is nothing against a process spawn.
+    let mut pause = Duration::from_micros(100);
     let status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break Some(st),
@@ -257,7 +319,7 @@ fn git(path: &str, args: &[&str]) -> Option<String> {
             }
             Ok(None) => {
                 thread::sleep(pause);
-                pause = (pause * 2).min(Duration::from_millis(20));
+                pause = (pause * 2).min(Duration::from_millis(1));
             }
             Err(_) => {
                 let _ = child.kill();
@@ -557,8 +619,21 @@ pub fn resolve_checkout(cwd: &str) -> Option<(String, String)> {
     if !py_isdir(cwd) {
         return None;
     }
-    let toplevel = git(cwd, &["rev-parse", "--show-toplevel"]);
-    let common = git(cwd, &["rev-parse", "--git-common-dir"]);
+    // One spawn for both answers. `rev-parse` with two arguments succeeds
+    // exactly when each would alone (it stops at the first it cannot answer),
+    // so a failure here is the same `None` the two-spawn form returned. A
+    // success with anything but the plain shape — two non-empty lines — is
+    // asked the old way, one question per spawn, so odd cases (a path with a
+    // newline in it) cannot read differently.
+    let out = git(cwd, &["rev-parse", "--show-toplevel", "--git-common-dir"])?;
+    let plain = out.strip_suffix('\n').map(|o| o.split('\n').collect::<Vec<_>>()).and_then(|l| match l[..] {
+        [t, c] if !py_strip(t).is_empty() && !py_strip(c).is_empty() => Some((format!("{t}\n"), format!("{c}\n"))),
+        _ => None,
+    });
+    let (toplevel, common) = match plain {
+        Some((t, c)) => (Some(t), Some(c)),
+        None => (git(cwd, &["rev-parse", "--show-toplevel"]), git(cwd, &["rev-parse", "--git-common-dir"])),
+    };
     let (toplevel, common) = match (toplevel, common) {
         (Some(t), Some(c)) if !t.is_empty() && !c.is_empty() => (t, c),
         _ => return None,
@@ -577,44 +652,149 @@ pub fn resolve_checkout(cwd: &str) -> Option<(String, String)> {
     Some((toplevel, real))
 }
 
-fn build_entry(toplevel: &str, since: &DateTime<Utc>) -> RepoEntry {
-    let checkouts = checkout_paths(toplevel);
-    let main = checkouts[0].clone();
-    let email = git(&main, &["config", "user.email"]).unwrap_or_default();
-    let user_email = Some(py_strip(&email)).filter(|e| !e.is_empty());
-    // asked once at the repo, not once per worktree: remote config is common
-    let remote = has_remote(&main);
-    let mut entry = RepoEntry::new(py_basename(&main), main.clone());
-    entry.has_remote = remote;
+/// Where one repo's checkouts are: the cheap half of what an entry needs
+/// (one `git worktree list`), enough to name the repo — its Target is
+/// `(basename(main), main)` — without asking it anything else.
+pub struct Located {
+    main: String,
+    /// the checkouts to walk, one per distinct realpath, in listing order
+    checkouts: Vec<String>,
+}
 
-    let mut seen: HashSet<String> = HashSet::new();
-    for wt in &checkouts {
-        let real = py_realpath(wt);
-        if !seen.insert(real) {
-            continue;
-        }
-        let mut checkout = Checkout::new(wt.clone(), branch(wt), *wt == main);
-        checkout.pending =
-            status(wt, false).into_iter().map(|(p, code)| PendingFile::new(code, p)).collect();
-        checkout.unpushed = unpushed(wt, remote);
-        entry.checkouts.push(checkout);
+impl Located {
+    /// The main checkout's path, which is the Repo Entry's `main_path`.
+    pub fn main_path(&self) -> &str {
+        &self.main
     }
 
-    entry.done = done(&main, since, user_email, remote);
-    // drop done commits that are still sitting in an unpushed list (belt & braces)
-    let unpushed_shas: HashSet<&str> =
-        entry.checkouts.iter().flat_map(|co| co.unpushed.iter().map(|c| c.sha.as_str())).collect();
-    let kept: Vec<Commit> =
-        entry.done.iter().filter(|c| !unpushed_shas.contains(c.sha.as_str())).cloned().collect();
-    entry.done = kept;
-    entry
+    /// The Repo Entry's name.
+    pub fn name(&self) -> String {
+        py_basename(&self.main).to_string()
+    }
+}
+
+fn locate(toplevel: &str) -> Located {
+    let listed = checkout_paths(toplevel);
+    let main = listed[0].clone();
+    let mut seen: HashSet<String> = HashSet::new();
+    let checkouts = listed.into_iter().filter(|wt| seen.insert(py_realpath(wt))).collect();
+    Located { main, checkouts }
+}
+
+/// A [`Located`] plus the two repo-level facts every per-checkout question
+/// depends on.
+struct RepoHead<'a> {
+    at: &'a Located,
+    user_email: Option<String>,
+    remote: bool,
+}
+
+fn repo_head(at: &Located) -> RepoHead<'_> {
+    let email = git(&at.main, &["config", "user.email"]).unwrap_or_default();
+    let user_email = Some(py_strip(&email)).filter(|e| !e.is_empty()).map(str::to_string);
+    // asked once at the repo, not once per worktree: remote config is common
+    let remote = has_remote(&at.main);
+    RepoHead { at, user_email, remote }
+}
+
+/// One independent git question about one repo. `repo` indexes the heads and
+/// `checkout` indexes that head's checkouts.
+#[derive(Clone, Copy)]
+enum Ask {
+    Branch { repo: usize, checkout: usize },
+    Status { repo: usize, checkout: usize },
+    Unpushed { repo: usize, checkout: usize },
+    Done { repo: usize },
+}
+
+/// The answer to an [`Ask`], tagged the same way so it can be filed back.
+enum Answer {
+    Branch(String),
+    Status(Vec<PendingFile>),
+    Unpushed(Vec<Commit>),
+    Done(Vec<Commit>),
+}
+
+/// Every Repo Entry for `heads`, in order.
+///
+/// The per-checkout questions (branch, status, unpushed) and the per-repo
+/// `done` question are all independent of each other, so they go to the pool
+/// as one flat list rather than one repo at a time: a repo with thirty
+/// worktrees no longer serialises its ninety git calls behind one worker
+/// while the other fifteen sit idle. Each answer is filed back by the index
+/// its question carried, so the entries are exactly what asking them one after
+/// another would have produced.
+fn build_entries(heads: &[RepoHead<'_>], since: &DateTime<Utc>) -> Vec<RepoEntry> {
+    let mut asks: Vec<Ask> = Vec::new();
+    for (repo, head) in heads.iter().enumerate() {
+        asks.push(Ask::Done { repo });
+        for checkout in 0..head.at.checkouts.len() {
+            asks.push(Ask::Status { repo, checkout });
+            asks.push(Ask::Unpushed { repo, checkout });
+            asks.push(Ask::Branch { repo, checkout });
+        }
+    }
+    let answers = crate::prof::span("discover.phase2b", || {
+        pool(&asks, |ask| match *ask {
+            Ask::Branch { repo, checkout } => Answer::Branch(branch(&heads[repo].at.checkouts[checkout])),
+            Ask::Status { repo, checkout } => Answer::Status(
+                status(&heads[repo].at.checkouts[checkout], false)
+                    .into_iter()
+                    .map(|(p, code)| PendingFile::new(code, p))
+                    .collect(),
+            ),
+            Ask::Unpushed { repo, checkout } => {
+                Answer::Unpushed(unpushed(&heads[repo].at.checkouts[checkout], heads[repo].remote))
+            }
+            Ask::Done { repo } => {
+                let h = &heads[repo];
+                Answer::Done(done(&h.at.main, since, h.user_email.as_deref(), h.remote))
+            }
+        })
+    });
+
+    let mut entries: Vec<RepoEntry> = heads
+        .iter()
+        .map(|h| {
+            let mut entry = RepoEntry::new(py_basename(&h.at.main), h.at.main.clone());
+            entry.has_remote = h.remote;
+            entry.checkouts = h
+                .at
+                .checkouts
+                .iter()
+                .map(|wt| Checkout::new(wt.clone(), String::new(), *wt == h.at.main))
+                .collect();
+            entry
+        })
+        .collect();
+    for (ask, answer) in asks.iter().zip(answers) {
+        match (*ask, answer) {
+            (Ask::Branch { repo, checkout }, Answer::Branch(b)) => entries[repo].checkouts[checkout].branch = b,
+            (Ask::Status { repo, checkout }, Answer::Status(p)) => entries[repo].checkouts[checkout].pending = p,
+            (Ask::Unpushed { repo, checkout }, Answer::Unpushed(u)) => {
+                entries[repo].checkouts[checkout].unpushed = u
+            }
+            (Ask::Done { repo }, Answer::Done(d)) => entries[repo].done = d,
+            _ => unreachable!("an answer is always the kind its question was"),
+        }
+    }
+
+    for entry in entries.iter_mut() {
+        // drop done commits that are still sitting in an unpushed list (belt & braces)
+        let unpushed_shas: HashSet<&str> =
+            entry.checkouts.iter().flat_map(|co| co.unpushed.iter().map(|c| c.sha.as_str())).collect();
+        let kept: Vec<Commit> =
+            entry.done.iter().filter(|c| !unpushed_shas.contains(c.sha.as_str())).cloned().collect();
+        entry.done = kept;
+    }
+    entries
 }
 
 /// `ThreadPoolExecutor(max_workers=min(MAX_GIT_WORKERS, len(items))).map(fn,
 /// items)`: run `f` over `items` on up to 16 scoped threads
 /// (`std::thread::scope` — threads that may borrow from this stack frame
 /// because they are joined before it returns), results in input order.
-fn pool<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+pub(crate) fn pool<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     if items.is_empty() {
         return Vec::new();
     }
@@ -641,24 +821,41 @@ fn pool<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
         .collect()
 }
 
-/// Every Repo Entry the given cwds fall in, one per repo (keyed on the
-/// realpath of `git-common-dir`), in the order each repo was first seen.
-pub fn discover_repos<S: AsRef<str> + Sync>(cwds: &[S], since: DateTime<Utc>) -> Vec<RepoEntry> {
+/// Where every repo the given cwds fall in keeps its checkouts, one per repo
+/// (keyed on the realpath of `git-common-dir`), in the order each repo was
+/// first seen. The cheap half of [`discover_repos`]: enough to name each repo,
+/// and to pick the one a view is about before asking it anything more.
+pub fn locate_repos<S: AsRef<str> + Sync>(cwds: &[S]) -> Vec<Located> {
     // order-preserving dedup, as dict.fromkeys
     let mut seen_cwd: HashSet<&str> = HashSet::new();
     let unique_cwds: Vec<&str> =
         cwds.iter().map(|c| c.as_ref()).filter(|c| seen_cwd.insert(c)).collect();
 
     // Phase 1: resolve cwds -> repo keys in parallel, then dedup keeping first-seen order.
-    let resolved = pool(&unique_cwds, |c| resolve_checkout(c));
+    let resolved = crate::prof::span("discover.phase1", || pool(&unique_cwds, |c| resolve_checkout(c)));
     let mut top_of_key: IndexMap<String, String> = IndexMap::new();
     for (toplevel, key) in resolved.into_iter().flatten() {
         top_of_key.entry(key).or_insert(toplevel);
     }
     let order: Vec<&String> = top_of_key.values().collect();
 
-    // Phase 2: build each repo entry in parallel; reassemble in first-seen order.
-    pool(&order, |toplevel| build_entry(toplevel, &since))
+    // Phase 2a: where each repo's checkouts are.
+    crate::prof::span("discover.phase2a", || pool(&order, |toplevel| locate(toplevel)))
+}
+
+/// The Repo Entries of the given repos, in order: every question git is asked
+/// about them, on the worker pool.
+pub fn entries_of(located: &[&Located], since: DateTime<Utc>) -> Vec<RepoEntry> {
+    let heads = crate::prof::span("discover.phase2a-facts", || pool(located, |at| repo_head(at)));
+    build_entries(&heads, &since)
+}
+
+/// Every Repo Entry the given cwds fall in, one per repo (keyed on the
+/// realpath of `git-common-dir`), in the order each repo was first seen.
+pub fn discover_repos<S: AsRef<str> + Sync>(cwds: &[S], since: DateTime<Utc>) -> Vec<RepoEntry> {
+    let located = locate_repos(cwds);
+    let all: Vec<&Located> = located.iter().collect();
+    entries_of(&all, since)
 }
 
 #[cfg(test)]

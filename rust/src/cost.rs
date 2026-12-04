@@ -332,14 +332,18 @@ fn desc<T: PartialOrd>(a: &T, b: &T) -> Ordering {
 /// a row has one owner, and loops are attached through the projects'
 /// sessions (`projects.iter_mut().flat_map(|p| p.sessions.iter_mut())`).
 pub fn group_by_project(session_costs: Vec<SessionCost>, order: Order) -> Vec<ProjectCost> {
-    let mut owners: IndexMap<String, Option<universe::Owner>> = IndexMap::new();
+    // each distinct cwd is asked once, all of them side by side (an owner is
+    // two git spawns, and a scan has a hundred directories)
+    let mut cwds: IndexMap<&str, ()> = IndexMap::new();
     for sc in &session_costs {
         if let Some(cwd) = sc.session.cwd.as_deref().filter(|c| !c.is_empty()) {
-            if !owners.contains_key(cwd) {
-                owners.insert(cwd.to_string(), universe::owner_of(Some(cwd)));
-            }
+            cwds.entry(cwd).or_insert(());
         }
     }
+    let asked: Vec<&str> = cwds.keys().copied().collect();
+    let answers = crate::gitstate::pool(&asked, |cwd| universe::owner_of(Some(cwd)));
+    let owners: IndexMap<String, Option<universe::Owner>> =
+        asked.iter().map(|c| c.to_string()).zip(answers).collect();
 
     let mut projects: IndexMap<String, ProjectCost> = IndexMap::new();
     for sc in session_costs {

@@ -21,7 +21,7 @@
 //! entry is only borrowed once.
 
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::PathBuf;
 
@@ -129,7 +129,74 @@ fn py_realpath(p: &str) -> String {
 
 // ── pending files ───────────────────────────────────────────────────────────
 
-fn match_pending(entry: &mut RepoEntry, sessions: &[&Session]) {
+/// `py_realpath`, remembered for the length of one `attribute` call.
+///
+/// Resolving a path is a `lstat` per component, and the same few thousand
+/// edited paths are asked about once per pending file per Session. Within one
+/// run the filesystem is read once and the answer reused, which is the same
+/// answer a repeat call would give (nothing here mutates the tree).
+#[derive(Default)]
+struct Realpaths {
+    memo: HashMap<String, String>,
+}
+
+impl Realpaths {
+    fn of(&mut self, p: &str) -> &str {
+        // `entry(...).or_insert_with` runs the closure only on a first sighting
+        self.memo.entry(p.to_string()).or_insert_with(|| py_realpath(p))
+    }
+}
+
+/// Every active Session's edited paths, resolved once and indexed by the
+/// resolved path — so "which Sessions touched this file" is a hash lookup,
+/// not a scan over every edit of every Session.
+struct EditIndex {
+    /// resolved path -> (index into the active list, edit time), edit order kept
+    exact: HashMap<String, Vec<(usize, DateTime<Utc>)>>,
+    /// the same rows flat, for a pending *directory* (untracked `dir/`), which
+    /// matches by prefix and so cannot be looked up
+    flat: Vec<(String, usize, DateTime<Utc>)>,
+}
+
+impl EditIndex {
+    fn build(sessions: &[&Session], paths: &mut Realpaths) -> Self {
+        let mut exact: HashMap<String, Vec<(usize, DateTime<Utc>)>> = HashMap::new();
+        let mut flat = Vec::new();
+        for (i, s) in sessions.iter().enumerate() {
+            for (fp, ts) in &s.edited_files {
+                let rp = paths.of(fp).to_string();
+                exact.entry(rp.clone()).or_default().push((i, *ts));
+                flat.push((rp, i, *ts));
+            }
+        }
+        EditIndex { exact, flat }
+    }
+
+    /// Each matching Session's newest edit time, as `(index, time)` in Session
+    /// order — what the old nested loop pushed, in the order it pushed it.
+    fn matching(&self, target: &str, is_dir: bool) -> Vec<(usize, DateTime<Utc>)> {
+        let mut best: BTreeMap<usize, DateTime<Utc>> = BTreeMap::new();
+        let mut note = |i: usize, ts: DateTime<Utc>| {
+            best.entry(i).and_modify(|b| *b = (*b).max(ts)).or_insert(ts);
+        };
+        if let Some(hits) = self.exact.get(target) {
+            for &(i, ts) in hits {
+                note(i, ts);
+            }
+        }
+        if is_dir {
+            let dir_prefix = format!("{target}/");
+            for (rp, i, ts) in &self.flat {
+                if rp.starts_with(&dir_prefix) {
+                    note(*i, *ts);
+                }
+            }
+        }
+        best.into_iter().collect()
+    }
+}
+
+fn match_pending(entry: &mut RepoEntry, sessions: &[&Session], index: &EditIndex) {
     for checkout in entry.checkouts.iter_mut() {
         // `checkout.path` is read while `checkout.pending` is mutated: two
         // disjoint fields of one `&mut Checkout`, which the borrow checker allows.
@@ -137,19 +204,8 @@ fn match_pending(entry: &mut RepoEntry, sessions: &[&Session]) {
         for pf in checkout.pending.iter_mut() {
             let target = py_realpath(&py_join(path, &pf.path));
             let is_dir = pf.path.ends_with('/');
-            let dir_prefix = format!("{target}/");
-            for s in sessions {
-                let mut best: Option<DateTime<Utc>> = None;
-                for (fp, ts) in &s.edited_files {
-                    let rp = py_realpath(fp);
-                    let hit = rp == target || (is_dir && rp.starts_with(&dir_prefix));
-                    if hit && best.is_none_or(|b| *ts > b) {
-                        best = Some(*ts);
-                    }
-                }
-                if let Some(best) = best {
-                    pf.attributions.push(attr(s, "likely", Some(best)));
-                }
+            for (i, best) in index.matching(&target, is_dir) {
+                pf.attributions.push(attr(sessions[i], "likely", Some(best)));
             }
             sort_newest_first(&mut pf.attributions);
         }
@@ -204,6 +260,7 @@ fn match_commits_likely(
     commits: &mut [&mut Commit],
     sessions: &[&Session],
     cache: &mut Option<&mut dyn DerivedCache>,
+    paths: &mut Realpaths,
 ) {
     let mut budget = LIKELY_COMMIT_CAP;
     for c in commits.iter_mut() {
@@ -224,7 +281,7 @@ fn match_commits_likely(
                 if !(lo <= *ts && *ts <= hi) {
                     continue;
                 }
-                let rp = py_realpath(fp);
+                let rp = paths.of(fp);
                 // `os.path.relpath(rp, t)` for the first checkout `rp` sits under
                 let rel = tops.iter().find_map(|t| rp.strip_prefix(&format!("{t}/")).map(str::to_string));
                 if !rel.is_some_and(|r| files.contains(&r)) {
@@ -250,8 +307,13 @@ fn match_commits_likely(
 pub fn attribute(entries: &mut [RepoEntry], sessions: &[Session], mut cache: Option<&mut dyn DerivedCache>) {
     let active: Vec<&Session> =
         sessions.iter().filter(|s| !s.edited_files.is_empty() || !s.commit_hashes.is_empty()).collect();
+    let mut paths = Realpaths::default();
+    // built once, only if some checkout has pending files to attribute
+    let any_pending = entries.iter().any(|e| e.checkouts.iter().any(|co| !co.pending.is_empty()));
+    let index = EditIndex::build(if any_pending { &active } else { &[] }, &mut paths);
+    let index = &index;
     for entry in entries.iter_mut() {
-        match_pending(entry, &active);
+        match_pending(entry, &active, index);
         let main_path = entry.main_path.clone();
         let tops: Vec<String> = entry.checkouts.iter().map(|co| py_realpath(&co.path)).collect();
         // every unpushed commit of every checkout, then the Done ones: disjoint
@@ -263,7 +325,7 @@ pub fn attribute(entries: &mut [RepoEntry], sessions: &[Session], mut cache: Opt
             .chain(entry.done.iter_mut())
             .collect();
         match_commits_exact(&mut all_commits, &active);
-        match_commits_likely(&main_path, &tops, &mut all_commits, &active, &mut cache);
+        match_commits_likely(&main_path, &tops, &mut all_commits, &active, &mut cache, &mut paths);
     }
 }
 

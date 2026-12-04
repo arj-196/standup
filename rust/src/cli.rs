@@ -2436,11 +2436,10 @@ fn cmd_diff(argv: &[String], env: &Env, out: &mut dyn Write, err: &mut dyn Write
     // and is flushed on the way out of the block whichever way this goes
     let text = {
         let mut u = args.open(env)?;
-        let entries = u.entries(since);
-
-        let table = by_target(entries.iter().map(|e| (Target::new(e.name.clone(), e.main_path.clone()), e)));
-        let targets: Vec<Target> = table.keys().cloned().collect();
-        let entry = table[&u.resolve_repo(&repo, Some(&targets), "standup diff")?];
+        // one repo's git state, not every repo's (`Universe::scoped_entry`)
+        let (_, _, entry) =
+            u.scoped_entry(since, |targets| u.resolve_repo(&repo, Some(targets), "standup diff"))?;
+        let entry = &entry;
 
         let briefs = brief_mod::load_for_sessions_in(&env.briefs(), u.sessions_mut());
         let sessions = u.sessions();
@@ -2604,26 +2603,32 @@ fn cmd_inbox(argv: &[String], env: &Env, out: &mut dyn Write, err: &mut dyn Writ
     let since_utc = since.with_timezone(&Utc);
     let show_all = args.flag("all");
 
-    let mut u = args.open(env)?;
-    let entries = u.entries(since_utc);
+    let mut u = crate::prof::span("inbox.open", || args.open(env))?;
+    // A view of one repo (`standup <repo>`) needs every repo's name but only
+    // that repo's git state, so it reads one entry instead of all of them
+    // (`Universe::scoped_entry`). `--json` prints every entry whichever repo
+    // was named, so it takes the whole pipeline.
+    let repo_arg = args.value("repo").filter(|r| !r.is_empty());
+    let scoped = match &repo_arg {
+        Some(repo) if !args.flag("json") => Some(crate::prof::span("inbox.scoped_entry", || {
+            u.scoped_entry(since_utc, |targets| u.resolve_repo(repo, Some(targets), "standup"))
+        })),
+        _ => None,
+    };
+    let entries = if scoped.is_none() { Some(crate::prof::span("inbox.entries", || u.entries(since_utc))) } else { None };
 
     // Session Briefs (ADR 0003 § the Session Brief): read-only join, then drop
     // the artifacts of dead logs — both kinds, through the one store
     // (ADR 0003 § the Artifact store).
-    let briefs = brief_mod::load_for_sessions_in(&env.briefs(), u.sessions_mut());
+    let briefs = crate::prof::span("inbox.briefs", || brief_mod::load_for_sessions_in(&env.briefs(), u.sessions_mut()));
     let live_ids: Vec<String> = u.sessions().iter().map(|x| x.session_id.clone()).collect();
-    env.briefs().prune_orphans(&live_ids);
-    env.audits().prune_orphans(&live_ids);
+    crate::prof::span("inbox.prune_orphans", || {
+        env.briefs().prune_orphans(&live_ids);
+        env.audits().prune_orphans(&live_ids);
+    });
 
-    if args.flag("json") {
-        print(out, &to_json(&entries, u.sessions(), since, now));
-        return Ok(0);
-    }
-
-    if let Some(repo) = args.value("repo").filter(|r| !r.is_empty()) {
-        let table = by_target(entries.iter().map(|e| (Target::new(e.name.clone(), e.main_path.clone()), e)));
-        let targets: Vec<Target> = table.keys().cloned().collect();
-        let hit = u.resolve_repo(&repo, Some(&targets), "standup")?;
+    if let Some(scoped) = scoped {
+        let (targets, hit, entry) = scoped?;
         // the handle the footer hint should echo: what currently resolves to
         // this project, which is not necessarily what the user typed. The
         // element of `targets`, not `hit`: the round trip compares identity.
@@ -2631,7 +2636,7 @@ fn cmd_inbox(argv: &[String], env: &Env, out: &mut dyn Write, err: &mut dyn Writ
         let shown = handles::handle_of(&targets[at], &targets);
         let handle = shown.map_or_else(|| hit.name.clone(), |(h, _)| h);
         let text = render::render_detail_in(
-            table[&hit],
+            &entry,
             now,
             show_all,
             &window,
@@ -2644,10 +2649,16 @@ fn cmd_inbox(argv: &[String], env: &Env, out: &mut dyn Write, err: &mut dyn Writ
         return Ok(0);
     }
 
-    print(
-        out,
-        &render::render_overview_in(&entries, since_utc, now, show_all, &window, Some(&briefs), &env.style, env.width),
-    );
+    let entries = entries.expect("every path without a scoped entry read them all");
+    if args.flag("json") {
+        print(out, &to_json(&entries, u.sessions(), since, now));
+        return Ok(0);
+    }
+
+    let text = crate::prof::span("inbox.render", || {
+        render::render_overview_in(&entries, since_utc, now, show_all, &window, Some(&briefs), &env.style, env.width)
+    });
+    print(out, &text);
     if show_all {
         // optional notional-load footer, retrospective only (CONTEXT.md)
         let sc = cost::scan_session_costs(u.roots.clone(), since_utc, &mut **u.cache());
@@ -2704,8 +2715,9 @@ pub fn main() -> std::process::ExitCode {
     let stderr = io::stderr();
     let mut out = stdout.lock();
     let mut err = stderr.lock();
-    let code = run(&argv, &env, &mut out, &mut err);
+    let code = crate::prof::span("total", || run(&argv, &env, &mut out, &mut err));
     let _ = out.flush();
+    crate::prof::report();
     std::process::ExitCode::from(code.clamp(0, 255) as u8)
 }
 

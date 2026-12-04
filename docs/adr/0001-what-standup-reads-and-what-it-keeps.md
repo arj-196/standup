@@ -125,6 +125,23 @@ one `cache.derive(spec, key, stamp, compute, load=, dump=)`.
 - **the write buffer is read back before the DB is**, for every derivation, so
   one command derives a value once however many views ask for it. That was true
   of commit files alone before, by hand.
+- **the sweep is lookup, parse, record — not `derive` per log.** The Rust
+  `logs::scan_sessions` asks the cache about every log in order (one SQLite
+  handle, one thread), parses only the logs it could not answer on the worker
+  pool, then files the new rows: the same lookup, compute and row `derive` would
+  have used, so hits, misses and result order are unchanged. A cold cache is
+  thousands of independent file reads; it was 9 s serial and is ~3 s spread
+  across the cores. The dialect's `scan_session` is the pure compute half of its
+  `swept_session`, and the one place that parse is written.
+- **the prune's walk starts early and is collected at `flush`.** `prune(roots)`
+  starts enumerating every derivation's live keys on a background thread (each
+  *distinct* enumerator once, side by side; Sessions and Loops share one), so the
+  walk overlaps the view's git work instead of adding ~40 ms after it. The live
+  set is therefore a snapshot taken between the sweep and the flush: a log born
+  in that window may lose a row written for it this run (a re-parse next time),
+  one deleted in it is pruned a run later. Both are only ever a miss — never a
+  stale hit, because a row is still keyed on (size, mtime_ns) — which is all a
+  pure accelerator is allowed to cost.
 
 Cost: a caller passes two small functions where it used to write two lines, and
 a declaration sits between `read_log` and its SQL. Accepted — that indirection
@@ -282,6 +299,19 @@ Why these particular things are hidden there, and not left to the views:
 
 Two consequences worth stating:
 
+- **a view of one repo reads one repo.** `Universe.scoped_entry` is `entries`
+  for the repo a view names: it locates every repo (one `git worktree list`
+  each — a Project Handle is resolved, and its shortest form computed, against
+  *every* repo's `(name, main path)`, so those must be the ones `entries` would
+  produce), hands the picker those Targets, then asks git everything else about
+  the chosen repo alone and attributes only it. Attribution is per entry, so the
+  result is the entry the whole pipeline would hold; two repos sharing a Target
+  resolve to the later one, as `by_target` over `entries` does. `-j` prints every
+  entry whichever repo was named, so it keeps the whole pipeline. This is why
+  `owner_of`'s free `main_checkout` is *not* used for it: that shape test can
+  disagree with `git worktree list` in unusual layouts, and the Targets must
+  not. Owners of all Session cwds (`targets`, `sessions_in`, `cost`'s grouping)
+  are likewise asked side by side, once per distinct cwd.
 - **a non-repo cwd owns itself** (`is_repo=False`). `cost` spans Sessions with
   no git at all, and it needed that fallback; expressing it in the one rule
   keeps the callers from re-inventing it four ways.

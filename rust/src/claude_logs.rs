@@ -823,21 +823,25 @@ fn full_scan(session: &mut Session, path: &Path) {
     }
 }
 
+/// One log's prefiltered sweep, computed: pure, no cache.
+pub fn scan_session(log: &Path, stamp: &Stamp) -> Session {
+    let t0 = std::time::Instant::now();
+    let mut session = Session::new(session_id_of(log), logs::path_str(log));
+    session.last_activity = Some(stamp.mtime);
+    full_scan(&mut session, log);
+    crate::prof::add("claude.full_scan(MISS)", t0.elapsed().as_nanos(), stamp.size as u64);
+    session
+}
+
 /// One log's prefiltered sweep, through the Derived Cache.
 pub fn swept_session(log: &Path, stamp: &Stamp, cache: &mut dyn DerivedCache) -> Session {
     let sid = session_id_of(log);
     let log_path = logs::path_str(log);
-    let scan = || {
-        let mut session = Session::new(sid.clone(), log_path.clone());
-        session.last_activity = Some(stamp.mtime);
-        full_scan(&mut session, log);
-        session
-    };
     cache.derive(
         &cache::SESSIONS,
         &cache_id(log),
         Some(stamp),
-        scan,
+        || scan_session(log, stamp),
         |row| logs::session_from_cache(&sid, &log_path, Some(stamp.mtime), &row),
         |s| Some(logs::session_to_cache(s)),
     )
@@ -879,6 +883,9 @@ impl DialectModule for ClaudeLogs {
     }
     fn swept_session(&self, log: &Path, stamp: &Stamp, cache: &mut dyn DerivedCache) -> Session {
         swept_session(log, stamp, cache)
+    }
+    fn scan_session(&self, log: &Path, stamp: &Stamp) -> Session {
+        scan_session(log, stamp)
     }
 }
 

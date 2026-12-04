@@ -119,6 +119,17 @@ in this table needs a line here before it is added.
 - **git via `std::process::Command` only:** the Python build shells out to the
   `git` binary, so the same binary answering the same porcelain is the only way
   `gitstate` gives byte-identical answers. See § rejected alternatives for `git2`.
+- **the git that runs is the git `PATH` names — resolved past macOS's stub.**
+  `/usr/bin/git` on macOS is a forwarding stub that looks up the developer
+  directory and re-executes the real binary on *every* spawn (a scan makes
+  several hundred; measured ~half the inbox's wall time). `gitstate::git_program`
+  asks the stub's own question once (`xcode-select -p`) and runs
+  `<dir>/usr/bin/git` — the same executable, so the same answers. It applies
+  only when `/usr/bin/git` is what `PATH` reaches first; anything else (another
+  git, no answer, no binary there, a non-macOS host) leaves plain `git`.
+  Likewise `resolve_checkout` asks `rev-parse --show-toplevel --git-common-dir`
+  in one spawn when git answers in the plain two-line shape, and in two when it
+  does not (a path with a newline), so odd cases read as they always did.
 
 ## The separate cache file
 

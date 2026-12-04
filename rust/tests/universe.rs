@@ -366,3 +366,56 @@ fn the_universe_error_is_a_plain_message() {
     assert_eq!(e.to_string(), "standup: x");
     assert_eq!(universe::DEFAULT_PROJECTS_DIR, "~/.claude/projects");
 }
+
+// --- the scoped entry -------------------------------------------------------
+
+/// `scoped_entry` is `entries` for one repo without asking git about the
+/// others: the same Targets, and for the chosen one the very entry (pending
+/// files, unpushed commits, attributions) the whole pipeline holds.
+#[test]
+fn a_scoped_entry_is_what_the_whole_pipeline_holds_for_that_repo() {
+    let home = FakeHome::new();
+    let tmp = Scratch::new();
+    let one = tmp.repo("one", RepoOpts::default());
+    let two = tmp.repo("two", RepoOpts::default());
+    let wt = two.add_worktree(tmp.path("two-wt"), "feature");
+    one.write("alpha.py", "print('one')\n");
+    two.write("beta.py", "print('two')\n");
+    wt.write("gamma.py", "print('three')\n");
+    session_log(&one.p()).save(&home.projects_dir());
+    session_log_id(&two.p(), "2a2a2a2a-0000-4000-8000-000000000002").save(&home.projects_dir());
+    session_log_id(&wt.p(), "3b3b3b3b-0000-4000-8000-000000000003").save(&home.projects_dir());
+
+    let since = yesterday();
+    let whole = open(&home).entries(since);
+    let all_targets: Vec<_> = whole
+        .iter()
+        .map(|e| standup::handles::Target::new(e.name.clone(), e.main_path.clone()))
+        .collect();
+    assert_eq!(whole.len(), 2);
+
+    for want in &all_targets {
+        let u = open(&home);
+        let (targets, hit, entry) = u
+            .scoped_entry(since, |ts| -> Result<_, String> {
+                ts.iter().find(|t| *t == want).cloned().ok_or_else(|| "no such target".to_string())
+            })
+            .unwrap();
+        assert_eq!(targets, all_targets);
+        assert_eq!(&hit, want);
+        let expected = whole.iter().find(|e| e.main_path == want.path).unwrap();
+        assert_eq!(&entry, expected);
+    }
+}
+
+/// What `pick` says goes back untouched, and nothing was read for it.
+#[test]
+fn a_scoped_entry_passes_the_pickers_error_through() {
+    let home = FakeHome::new();
+    let tmp = Scratch::new();
+    let repo = tmp.repo("tt", RepoOpts::default());
+    session_log(&repo.p()).save(&home.projects_dir());
+
+    let got = open(&home).scoped_entry(yesterday(), |_| Err::<standup::handles::Target, _>("nope".to_string()));
+    assert_eq!(got.err(), Some("nope".to_string()));
+}

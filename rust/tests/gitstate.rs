@@ -45,10 +45,12 @@ fn subjects(cs: &[standup::models::Commit]) -> Vec<String> {
 ///
 /// A source scan of `rust/src/`, so it catches the mistake at the moment it
 /// is written: a `Command::new("git")` anywhere but `gitstate.rs`, or a reach
-/// for the private runner.
+/// for the private runner. The one site spells its program `git_program()`
+/// — `git` as `PATH` names it, with macOS's `/usr/bin/git` stub resolved to
+/// the real binary it forwards to — so that spelling counts as the literal.
 #[test]
 fn git_subprocesses_have_exactly_one_calling_module() {
-    let argv = Regex::new(r#"Command::new\(\s*"git"\s*\)"#).unwrap();
+    let argv = Regex::new(r#"Command::new\(\s*(?:"git"|git_program\(\))\s*\)"#).unwrap();
     let runner = Regex::new(r"gitstate::git\(|use\s+[^\n]*gitstate::[^\n]*\bgit\b").unwrap();
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files: Vec<_> = std::fs::read_dir(&src)
@@ -426,4 +428,51 @@ fn cwds_fold_on_the_common_dir_in_first_seen_order() {
     );
     let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, vec!["two", "one", "two"]);
+}
+
+// --- locating, then asking -----------------------------------------------------
+
+/// `discover_repos` is `locate_repos` then `entries_of` over all of them, so a
+/// view that picks one repo between the two reads the same entry the whole
+/// scan would hold for it.
+#[test]
+fn locating_then_asking_one_repo_matches_discovering_all() {
+    let tmp = Scratch::new();
+    let one = tmp.repo("one", RepoOpts::default());
+    let two = tmp.repo("two", RepoOpts::default());
+    let wt = two.add_worktree(tmp.path("two-wt"), "feature");
+    one.write("a.txt", "a\n");
+    wt.write("b.txt", "b\n");
+    let cwds = [one.p(), two.p(), wt.p()];
+
+    let all = gitstate::discover_repos(&cwds, yesterday());
+    let located = gitstate::locate_repos(&cwds);
+    assert_eq!(located.len(), 2);
+    assert_eq!(located.iter().map(|l| l.name()).collect::<Vec<_>>(), ["one", "two"]);
+    for (i, at) in located.iter().enumerate() {
+        assert_eq!(at.main_path(), all[i].main_path);
+        let alone = gitstate::entries_of(&[at], yesterday());
+        assert_eq!(alone, vec![all[i].clone()]);
+    }
+}
+
+/// The two repo questions travel in one `rev-parse`; a path that holds a
+/// newline cannot be split back into two lines, so it is asked the old way —
+/// and answers the same.
+#[test]
+fn a_checkout_whose_path_has_a_newline_still_resolves() {
+    let tmp = Scratch::new();
+    let repo = tmp.repo("odd\nname", RepoOpts::default());
+    let (top, key) = gitstate::resolve_checkout(&repo.p()).expect("a repo");
+    assert!(top.ends_with("odd\nname"), "{top:?}");
+    assert!(key.ends_with("odd\nname/.git"), "{key:?}");
+}
+
+/// Not a repo is `None` whichever way it is asked.
+#[test]
+fn a_directory_outside_git_does_not_resolve() {
+    let tmp = Scratch::new();
+    let plain = tmp.path("plain");
+    std::fs::create_dir(&plain).unwrap();
+    assert_eq!(gitstate::resolve_checkout(&plain.to_string_lossy()), None);
 }

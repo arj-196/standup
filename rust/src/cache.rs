@@ -401,13 +401,15 @@ pub struct Cache {
     /// `flush`. Read back before the DB is, so one command derives a value
     /// once however many views ask for it.
     buffer: IndexMap<&'static str, Buffered>,
-    prune_roots: Option<Roots>,
+    /// The prune's live-key enumeration, started by `prune()` and collected by
+    /// `flush` — see [`live_key_walk`].
+    prune_walk: Option<std::thread::JoinHandle<Vec<BTreeSet<String>>>>,
 }
 
 impl Cache {
     fn new(conn: Connection, derived: Vec<Derivation>) -> Self {
         let buffer = derived.iter().map(|spec| (spec.kind, IndexMap::new())).collect();
-        Cache { conn: Some(conn), derived, buffer, prune_roots: None }
+        Cache { conn: Some(conn), derived, buffer, prune_walk: None }
     }
 
     fn buffered(&self, spec: &Derivation, key: &str, stamp: Option<&Stamp>) -> Option<SqlValue> {
@@ -467,7 +469,7 @@ impl Cache {
         values
     }
 
-    fn write(&self, conn: &mut Connection) -> rusqlite::Result<()> {
+    fn write(&mut self, conn: &mut Connection) -> rusqlite::Result<()> {
         let tx = conn.transaction()?;
         for spec in &self.derived {
             let Some(rows) = self.buffer.get(spec.kind).filter(|r| !r.is_empty()) else {
@@ -482,15 +484,19 @@ impl Cache {
         tx.commit()
     }
 
-    fn apply_prune(&self, conn: &Connection) -> rusqlite::Result<()> {
-        let Some(roots) = &self.prune_roots else {
+    fn apply_prune(&mut self, conn: &Connection) -> rusqlite::Result<()> {
+        let Some(walk) = self.prune_walk.take() else {
             return Ok(());
         };
-        for spec in &self.derived {
-            let Some(live_keys) = spec.live_keys else {
+        // A walk that panicked answers nothing, and pruning nothing only
+        // costs the next run a smaller cache.
+        let Ok(lives) = walk.join() else {
+            return Ok(());
+        };
+        for (spec, live) in self.derived.iter().zip(lives) {
+            if spec.live_keys.is_none() {
                 continue;
-            };
-            let live = live_keys(roots);
+            }
             let mut stmt = conn.prepare(&format!("SELECT {} FROM {}", spec.key_column, spec.kind))?;
             let existing: Vec<String> =
                 stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<_>>()?;
@@ -503,14 +509,58 @@ impl Cache {
     }
 }
 
+/// Enumerate every derivation's live keys on a background thread, the
+/// derivations side by side, and each *distinct* enumerator once (Sessions
+/// and Loops share one: a walk of the whole log tree is the cost, and it is
+/// the same walk).
+///
+/// Started when the sweep tells the cache the logs are on disk, so it runs
+/// while the view does its own (git) work, and `flush` only collects it.
+/// The cost of asking early rather than at flush: a log born in between is
+/// not in the set, so a row written for it this run is pruned — it is parsed
+/// again next time and nothing else changes, which is all a miss ever costs.
+/// A log deleted in between is simply pruned one run later.
+///
+/// One entry per derivation, in declaration order; a derivation with no
+/// enumerator gets an empty set that `apply_prune` never reads.
+fn live_key_walk(derived: Vec<Derivation>, roots: Roots) -> Vec<BTreeSet<String>> {
+    // fn pointers compare by address; two enumerators that merged into one
+    // would be one function with one answer, so sharing a walk stays right.
+    let mut distinct: Vec<fn(&Roots) -> BTreeSet<String>> = Vec::new();
+    for f in derived.iter().filter_map(|d| d.live_keys) {
+        if !distinct.iter().any(|g| *g as usize == f as usize) {
+            distinct.push(f);
+        }
+    }
+    let roots = &roots;
+    let answers: Vec<BTreeSet<String>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = distinct.iter().map(|f| scope.spawn(move || f(roots))).collect();
+        handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
+    });
+    derived
+        .iter()
+        .map(|d| match d.live_keys {
+            Some(f) => {
+                let at = distinct.iter().position(|g| *g as usize == f as usize).expect("collected above");
+                answers[at].clone()
+            }
+            None => BTreeSet::new(),
+        })
+        .collect()
+}
+
 impl DerivedCache for Cache {
     fn is_null(&self) -> bool {
         false
     }
 
     fn lookup(&mut self, spec: &Derivation, key: &str, stamp: Option<&Stamp>) -> Option<Value> {
-        let row = self.buffered(spec, key, stamp).or_else(|| self.stored(spec, key, stamp))?;
-        spec.codec.decode(ValueRef::from(&row)).filter(|v| !v.is_null())
+        let t0 = std::time::Instant::now();
+        let row = self.buffered(spec, key, stamp).or_else(|| self.stored(spec, key, stamp));
+        let hit = row.is_some() as u64;
+        let out = row.and_then(|row| spec.codec.decode(ValueRef::from(&row)).filter(|v| !v.is_null()));
+        crate::prof::add_lazy(|| format!("cache.lookup[{}]", spec.kind), t0.elapsed().as_nanos(), hit);
+        out
     }
 
     fn record(&mut self, spec: &Derivation, key: &str, stamp: Option<&Stamp>, stored: Value) {
@@ -531,7 +581,10 @@ impl DerivedCache for Cache {
 
     fn prune(&mut self, roots: &Roots) {
         let present = roots.present();
-        self.prune_roots = present.is_some().then_some(present);
+        self.prune_walk = present
+            .is_some()
+            .then(|| (self.derived.clone(), present))
+            .map(|(derived, present)| std::thread::spawn(move || live_key_walk(derived, present)));
     }
 
     fn flush(&mut self) {

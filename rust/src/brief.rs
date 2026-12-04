@@ -100,9 +100,15 @@ pub fn load_for_sessions(sessions: &mut [Session]) -> IndexMap<String, Brief> {
 
 /// [`load_for_sessions`] over an explicit store.
 pub fn load_for_sessions_in(store: &Store, sessions: &mut [Session]) -> IndexMap<String, Brief> {
+    // The files are read on the worker pool — there is one `open` per Session
+    // and nearly all of them a miss, so the time is syscall latency, not work —
+    // and everything order-dependent (the staleness stamp, the dict, which
+    // Session a Brief lands on) happens after, in Session order, as before.
+    let ids: Vec<&str> = sessions.iter().map(|s| s.session_id.as_str()).collect();
+    let docs = crate::gitstate::pool(&ids, |id| store.read(id));
     let mut briefs = IndexMap::new();
-    for s in sessions.iter_mut() {
-        let Some(mut b) = load_one_in(store, &s.session_id) else {
+    for (s, doc) in sessions.iter_mut().zip(docs) {
+        let Some(mut b) = doc.and_then(|d| to_brief(&s.session_id, &d)) else {
             continue;
         };
         artifacts::stamp_staleness(Some(&mut b), Some(Path::new(&s.log_path)));

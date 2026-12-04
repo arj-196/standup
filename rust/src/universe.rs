@@ -262,7 +262,7 @@ impl Universe {
     pub fn flush(&mut self) {
         if !self.flushed {
             self.flushed = true;
-            self.cache.get_mut().flush();
+            crate::prof::span("cache.flush", || self.cache.get_mut().flush());
         }
     }
 
@@ -271,7 +271,7 @@ impl Universe {
     /// Every Session of the Scan Universe, newest parse served warm.
     pub fn sessions(&self) -> &[Session] {
         self.sessions
-            .get_or_init(|| logs::scan_sessions(&self.roots, &mut **self.cache.borrow_mut()))
+            .get_or_init(|| crate::prof::span("scan_sessions", || logs::scan_sessions(&self.roots, &mut **self.cache.borrow_mut())))
     }
 
     /// The same Sessions, mutable — for `brief::load_for_sessions`, which
@@ -303,10 +303,52 @@ impl Universe {
         let cwds: Vec<&str> =
             sessions.iter().filter_map(|s| s.cwd.as_deref()).filter(|c| !c.is_empty()).collect();
         let mut entries = gitstate::discover_repos(&cwds, since);
-        join::attribute(&mut entries, sessions, Some(&mut **self.cache.borrow_mut()));
+        crate::prof::span("join.attribute", || join::attribute(&mut entries, sessions, Some(&mut **self.cache.borrow_mut())));
         let entries = Rc::new(entries);
         *self.entries.borrow_mut() = Some((since, Rc::clone(&entries)));
         entries
+    }
+
+    /// One Repo Entry — the one a view is about — without asking git anything
+    /// about the others (ADR 0001 § One module owns the scan).
+    ///
+    /// [`entries`](Self::entries) is the whole pipeline over every repo; a view
+    /// that names one repo needs every repo's *name* (a Project Handle is
+    /// resolved against all of them, and its shortest unambiguous form depends
+    /// on all of them) but only that one repo's git state. So: locate every
+    /// repo (one `git worktree list` each), hand `pick` the Targets they
+    /// make — exactly the ones `entries` would — and read and attribute only
+    /// the chosen one. Its result is what `entries` would have held for it,
+    /// since attribution is per-entry; when two repos share a Target the later
+    /// one wins, as `by_target` over `entries` has it.
+    ///
+    /// `pick` errors propagate untouched. Returns the Targets, the chosen
+    /// one, and its entry.
+    pub fn scoped_entry<E>(
+        &self,
+        since: DateTime<Utc>,
+        pick: impl FnOnce(&[Target]) -> Result<Target, E>,
+    ) -> Result<(Vec<Target>, Target, RepoEntry), E> {
+        let sessions = self.sessions();
+        let cwds: Vec<&str> =
+            sessions.iter().filter_map(|s| s.cwd.as_deref()).filter(|c| !c.is_empty()).collect();
+        let located = gitstate::locate_repos(&cwds);
+
+        // `{Target: repo}`, listed: first-seen position, later repo wins
+        let mut by_target: IndexMap<Target, &gitstate::Located> = IndexMap::new();
+        for at in &located {
+            by_target.insert(Target::new(at.name(), at.main_path().to_string()), at);
+        }
+        let targets: Vec<Target> = by_target.keys().cloned().collect();
+        let hit = pick(&targets)?;
+        let at = by_target[&hit];
+
+        let mut entries = gitstate::entries_of(&[at], since);
+        crate::prof::span("join.attribute", || {
+            join::attribute(&mut entries, sessions, Some(&mut **self.cache.borrow_mut()))
+        });
+        let entry = entries.pop().expect("one repo in, one entry out");
+        Ok((targets, hit, entry))
     }
 
     // --- identity ------------------------------------------------------------
@@ -323,6 +365,33 @@ impl Universe {
         owner
     }
 
+    /// Answer [`owner`](Self::owner) for every distinct Session cwd at once, on
+    /// the git worker pool.
+    ///
+    /// A view that asks about *all* Sessions (`targets`, `sessions_in`) would
+    /// otherwise pay for each directory's git spawns one after another; the
+    /// answers are the same ones `owner` would compute lazily, only computed
+    /// side by side. Directories already answered are not asked again.
+    fn warm_owners(&self) {
+        let mut wanted: Vec<&str> = Vec::new();
+        let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
+        {
+            let owners = self.owners.borrow();
+            for s in self.sessions() {
+                if let Some(cwd) = s.cwd.as_deref().filter(|c| !c.is_empty()) {
+                    if !owners.contains_key(cwd) && seen.insert(cwd) {
+                        wanted.push(cwd);
+                    }
+                }
+            }
+        }
+        let answers = gitstate::pool(&wanted, |cwd| owner_of(Some(cwd)));
+        let mut owners = self.owners.borrow_mut();
+        for (cwd, owner) in wanted.into_iter().zip(answers) {
+            owners.insert(cwd.to_string(), owner);
+        }
+    }
+
     /// The Scan Universe as resolvable Project Handles, one per Repo Entry.
     ///
     /// Built from the Session scan, not from git discovery: resolving a handle
@@ -334,6 +403,7 @@ impl Universe {
     /// answer comes from git: a name the Watch cannot produce a single git
     /// event for is not something it can watch.
     pub fn targets(&self, repos_only: bool) -> Vec<Target> {
+        self.warm_owners();
         // `dict.fromkeys(...)`: distinct cwds, first-seen order
         let mut cwds: IndexMap<&str, ()> = IndexMap::new();
         for s in self.sessions() {
@@ -354,6 +424,7 @@ impl Universe {
 
     /// Every Session that ran in one Repo Entry, worktrees included.
     pub fn sessions_in(&self, key: &str) -> Vec<&Session> {
+        self.warm_owners();
         self.sessions()
             .iter()
             .filter(|s| self.owner(s.cwd.as_deref()).is_some_and(|o| o.key == key))
@@ -527,7 +598,7 @@ pub fn open_universe_at(projects_dir: Option<&Path>, codex_dir: Option<&Path>, c
             show(&wanted.codex)
         )));
     }
-    Ok(Universe::new(present, cache_mod::open_cache_at(cache_path)))
+    Ok(Universe::new(present, crate::prof::span("cache.open", || cache_mod::open_cache_at(cache_path))))
 }
 
 // --- private twins of Python's path and repr helpers -------------------------

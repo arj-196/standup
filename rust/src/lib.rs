@@ -7,6 +7,7 @@
 
 pub mod cli;
 pub mod clock;
+pub mod prof;
 
 // Wave A — no internal imports
 pub mod models;

@@ -425,6 +425,50 @@ fn a_log_that_grew_is_read_again() {
     assert_eq!(reread.prompts.last().map(|p| p.text.as_str()), Some("and now the second half"));
 }
 
+/// The sweep asks the cache about every log in order, parses the misses side
+/// by side, and files their rows. Whatever mix of hits (unchanged), misses
+/// (new, grown) and logs with no `cwd` it is handed, the Sessions come back as
+/// a cache-less sweep would give them, in the same order — and a second sweep
+/// is served entirely from the rows the first filed.
+#[test]
+fn a_sweep_serves_hits_and_parses_misses_to_the_same_sessions_in_the_same_order() {
+    let h = FakeHome::new();
+    let id = |n: u32| format!("1a2b3c4d-0000-4000-8000-{n:012}");
+    let save = |n: u32, cwd: &str, extra: Option<&str>| {
+        let mut s = sessions::fixture_session_with(cwd, sessions::FixtureOpts::new().session_id(id(n)));
+        if let Some(p) = extra {
+            s = s.prompt(p);
+        }
+        s.save(&h.projects_dir())
+    };
+    let roots = Roots::from(h.projects_dir());
+    for n in 1..=4 {
+        save(n, &format!("/tmp/repo{n}"), None);
+    }
+
+    let mut c = cache::open_cache_at(&h.cache_path());
+    let cold = standup::logs::scan_sessions(&roots, c.as_mut());
+    c.flush();
+    assert_eq!(cold.len(), 4);
+
+    // one log grows, one is new: a mix of hits and misses
+    save(2, "/tmp/repo2", Some("a later turn"));
+    save(5, "/tmp/repo5", None);
+
+    let mut c = cache::open_cache_at(&h.cache_path());
+    let mixed = standup::logs::scan_sessions(&roots, c.as_mut());
+    c.flush();
+    let bare = standup::logs::scan_sessions(&roots, &mut NullCache);
+    assert_eq!(mixed, bare);
+    assert_eq!(mixed.len(), 5);
+    assert_eq!(mixed.iter().map(|s| s.session_id.clone()).collect::<Vec<_>>(), bare.iter().map(|s| s.session_id.clone()).collect::<Vec<_>>());
+
+    // everything is a row now: a third sweep is served from the rows the
+    // second filed
+    let mut c = cache::open_cache_at(&h.cache_path());
+    assert_eq!(standup::logs::scan_sessions(&roots, c.as_mut()), bare);
+}
+
 /// A cache failure costs a reparse and nothing else — the reading is the same
 /// with the cache switched off.
 #[test]

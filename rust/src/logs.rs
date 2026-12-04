@@ -559,6 +559,9 @@ pub trait DialectModule: Sync {
     fn readable_logs(&self, root: &Path) -> Vec<PathBuf>;
     /// One log's inbox facts, through the Derived Cache.
     fn swept_session(&self, log: &Path, stamp: &Stamp, cache: &mut dyn DerivedCache) -> Session;
+    /// One log's inbox facts, computed — what `swept_session` does on a miss.
+    /// Pure, so a sweep can run many at once.
+    fn scan_session(&self, log: &Path, stamp: &Stamp) -> Session;
 }
 
 /// One agent's log schema: its name (the `Session.agent` value, and the word a
@@ -837,12 +840,48 @@ pub fn read_log(path: &Path, cache: &mut dyn DerivedCache) -> ParsedLog {
 /// cache when unchanged — the sweep the Triage Inbox is built on.
 pub fn scan_sessions(roots: &Roots, cache: &mut dyn DerivedCache) -> Vec<Session> {
     let roots = roots.present();
-    let mut sessions = Vec::new();
-    for log in roots.session_logs() {
-        let Some(stamp) = Stamp::of(&log) else {
+    let logs_list = crate::prof::span("scan.enumerate_logs", || roots.session_logs());
+
+    // Three steps, so the expensive one can run on every core: ask the cache
+    // about each log in order (it is one SQLite handle, so one thread), parse
+    // every log it could not answer side by side (pure file reads — a cold
+    // cache is thousands of them), then file the new rows. What `derive` does
+    // one log at a time, with the same lookup, the same compute and the same
+    // row, so a hit, a miss and the order of the result are all unchanged.
+    struct Swept<'a> {
+        log: &'a PathBuf,
+        stamp: Stamp,
+        dialect: &'static Dialect,
+        session: Option<Session>,
+    }
+    let mut swept: Vec<Swept> = Vec::new();
+    for log in &logs_list {
+        let Some(stamp) = Stamp::of(log) else {
             continue;
         };
-        let session = dialect_of(&log).module.swept_session(&log, &stamp, cache);
+        let dialect = dialect_of(log);
+        let (sid, log_path) = (dialect.module.session_id_of(log), path_str(log));
+        let session = cache
+            .lookup(&cache::SESSIONS, &dialect.module.cache_id(log), Some(&stamp))
+            .and_then(|row| session_from_cache(&sid, &log_path, Some(stamp.mtime), &row));
+        swept.push(Swept { log, stamp, dialect, session });
+    }
+    let missed: Vec<usize> = (0..swept.len()).filter(|&i| swept[i].session.is_none()).collect();
+    let parsed = crate::prof::span("scan.parse_misses", || {
+        crate::gitstate::pool(&missed, |&i| swept[i].dialect.module.scan_session(swept[i].log, &swept[i].stamp))
+    });
+    for (&i, session) in missed.iter().zip(parsed) {
+        let s = &mut swept[i];
+        if !cache.is_null() {
+            let row = session_to_cache(&session);
+            cache.record(&cache::SESSIONS, &s.dialect.module.cache_id(s.log), Some(&s.stamp), row);
+        }
+        s.session = Some(session);
+    }
+
+    let mut sessions = Vec::new();
+    for s in swept {
+        let session = s.session.expect("every log was a hit or has been parsed");
         if session.cwd.as_deref().is_some_and(|c| !c.is_empty()) {
             sessions.push(session);
         }
@@ -850,7 +889,7 @@ pub fn scan_sessions(roots: &Roots, cache: &mut dyn DerivedCache) -> Vec<Session
     // The sweep is where the cache learns the logs are on disk; *which* of its
     // rows that makes live is each derivation's own declaration to answer
     // (ADR 0001 § the accelerator protocol).
-    cache.prune(&roots);
+    crate::prof::span("scan.prune_mark", || cache.prune(&roots));
     sessions
 }
 
