@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from . import artifacts, rates
+from . import artifacts, gitstate, rates
 from .models import Brief, Session
 
 STORE = artifacts.Store("briefs", ".brief.md")
@@ -57,9 +57,14 @@ def load_one(session_id: str) -> Brief | None:
 def load_for_sessions(sessions: list[Session]) -> dict[str, Brief]:
     """Attach each Session's Brief (if any) and hedge the ones its Session has
     moved past. Returns {session_id: Brief} for the ones found."""
+    # The files are read on the worker pool — there is one `open` per Session
+    # and nearly all of them a miss, so the time is syscall latency, not work —
+    # and everything order-dependent (the staleness stamp, the dict, which
+    # Session a Brief lands on) happens after, in Session order, as before.
+    docs = gitstate.pool([s.session_id for s in sessions], STORE.read)
     briefs: dict[str, Brief] = {}
-    for s in sessions:
-        b = load_one(s.session_id)
+    for s, doc in zip(sessions, docs):
+        b = _to_brief(s.session_id, doc) if doc is not None else None
         if b is None:
             continue
         artifacts.stamp_staleness(b, s.log_path)

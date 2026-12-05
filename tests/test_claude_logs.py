@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 import pytest
 
 from standup import cache as cache_mod
-from standup import claude_logs, rates
+from standup import claude_logs, logs, rates
 
 from tests.support.sessions import SessionLog, fixture_session
 
@@ -401,3 +401,44 @@ def test_an_older_cache_db_gains_the_new_table_and_keeps_its_rows(fake_home):
     tables = {r[0] for r in sqlite3.connect(str(cache_mod.CACHE_PATH))
               .execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert "logs" in tables and "fragments" not in tables
+
+
+def test_a_sweep_serves_hits_and_parses_misses_to_the_same_sessions_in_the_same_order(
+        projects_dir, session_log, null_cache):
+    """The sweep asks the cache about every log in order, parses the misses side
+    by side, and files their rows. Whatever mix of hits (unchanged), misses (new,
+    grown) and logs with no `cwd` it is handed, the Sessions come back as a
+    cache-less sweep would give them, in the same order — and a second sweep is
+    served entirely from the rows the first filed."""
+    roots = logs.Roots(claude=projects_dir)
+
+    def save(n: int, cwd: str, extra: str | None = None):
+        s = session_log(cwd=cwd, session_id=f"1a2b3c4d-0000-4000-8000-{n:012d}")
+        if extra:
+            s.prompt(extra)
+        return s.save(projects_dir)
+
+    for n in range(1, 5):
+        save(n, f"/tmp/repo{n}")
+
+    c = cache_mod.open_cache()
+    cold = logs.scan_sessions(roots, c)
+    c.flush()
+    assert len(cold) == 4
+
+    # one log grows, one is new: a mix of hits and misses
+    save(2, "/tmp/repo2", "a later turn")
+    save(5, "/tmp/repo5")
+
+    c = cache_mod.open_cache()
+    mixed = logs.scan_sessions(roots, c)
+    c.flush()
+    bare = logs.scan_sessions(roots, null_cache)
+    assert mixed == bare
+    assert len(mixed) == 5
+    assert [s.session_id for s in mixed] == [s.session_id for s in bare]
+
+    # everything is a row now: a third sweep is served from the rows the second
+    # filed
+    c = cache_mod.open_cache()
+    assert logs.scan_sessions(roots, c) == bare

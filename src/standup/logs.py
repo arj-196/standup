@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Protocol
 
 from . import cache as cache_mod
-from . import clock
+from . import clock, gitstate, prof
 from . import rates
 from .models import Session
 
@@ -559,22 +559,58 @@ def read_log(path: Path | str, cache) -> ParsedLog:
         dump=log_to_cache)
 
 
+@dataclass
+class _Swept:
+    """One log in the sweep: its stamp, its dialect, and its Session once the
+    cache or a parse has answered."""
+    log: Path
+    stamp: cache_mod.Stamp
+    dialect: "Dialect"
+    session: Session | None
+
+
 def scan_sessions(roots: "Roots | Path | str", cache) -> list[Session]:
     """Every Session of the Scan Universe, each log's inbox facts served from
     the cache when unchanged — the sweep the Triage Inbox is built on."""
     roots = as_roots(roots).present()
-    sessions: list[Session] = []
-    for log in roots.session_logs():
+    logs_list = prof.span("scan.enumerate_logs", roots.session_logs)
+
+    # Three steps, so the expensive one can run on every core: ask the cache
+    # about each log in order (it is one SQLite handle, so one thread), parse
+    # every log it could not answer side by side (pure file reads — a cold cache
+    # is thousands of them), then file the new rows. What `derive` does one log
+    # at a time, with the same lookup, the same compute and the same row, so a
+    # hit, a miss and the order of the result are all unchanged.
+    swept: list[_Swept] = []
+    for log in logs_list:
         stamp = cache_mod.Stamp.of(log)
         if stamp is None:
             continue
-        session = dialect_of(log).module.swept_session(log, stamp, cache)
-        if session.cwd:
-            sessions.append(session)
+        dialect = dialect_of(log)
+        sid = dialect.module.session_id_of(log)
+        session = cache.lookup(
+            cache_mod.SESSIONS, dialect.module.cache_id(log), stamp,
+            load=lambda row, sid=sid, log=log, stamp=stamp:
+                session_from_cache(sid, str(log), stamp.mtime, row))
+        swept.append(_Swept(log, stamp, dialect, session))
+    missed = [i for i, s in enumerate(swept) if s.session is None]
+    parsed = prof.span("scan.parse_misses", lambda: gitstate.pool(
+        missed, lambda i: swept[i].dialect.module.scan_session(swept[i].log, swept[i].stamp)))
+    for i, session in zip(missed, parsed):
+        s = swept[i]
+        if not cache.is_null():
+            cache.record(cache_mod.SESSIONS, s.dialect.module.cache_id(s.log), s.stamp,
+                         session_to_cache(session))
+        s.session = session
+
+    sessions: list[Session] = []
+    for s in swept:
+        if s.session.cwd:
+            sessions.append(s.session)
     # The sweep is where the cache learns the logs are on disk; *which* of its
     # rows that makes live is each derivation's own declaration to answer
     # (ADR 0001 § the accelerator protocol).
-    cache.prune(roots)
+    prof.span("scan.prune_mark", lambda: cache.prune(roots))
     return sessions
 
 

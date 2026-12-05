@@ -31,11 +31,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from datetime import datetime
 from pathlib import Path
 
 from . import cache as cache_mod
-from . import logs, rates, toolcalls
+from . import logs, prof, rates, toolcalls
 from .logs import (ACTING, COMMIT_LINE_RE, READER_VERSION, SETTLED, THINKING, EditBlock, ParsedLog,
                    Part, Prompt, ToolCall, ToolResult, TurnUsage, UsageTotals,
                    log_mtime, usage_totals)
@@ -591,18 +592,23 @@ def _full_scan(session: Session, path: Path) -> None:
                 logs.note_commits(session, reader.commit_shas_in(obj), ts)
 
 
+def scan_session(log: Path, stamp: cache_mod.Stamp) -> Session:
+    """One log's prefiltered sweep, computed: pure, no cache."""
+    t0 = time.perf_counter_ns()
+    session = Session(session_id=session_id_of(log), log_path=str(log),
+                      last_activity=stamp.mtime)
+    _full_scan(session, log)
+    prof.add("claude.full_scan(MISS)", time.perf_counter_ns() - t0, stamp.size)
+    return session
+
+
 def swept_session(log: Path, stamp: cache_mod.Stamp, cache) -> Session:
     """One log's prefiltered sweep, through the Derived Cache."""
     sid = session_id_of(log)
 
-    def scan() -> Session:
-        session = Session(session_id=sid, log_path=str(log),
-                          last_activity=stamp.mtime)
-        _full_scan(session, log)
-        return session
-
     return cache.derive(
-        cache_mod.SESSIONS, cache_id(log), stamp, compute=scan,
+        cache_mod.SESSIONS, cache_id(log), stamp,
+        compute=lambda: scan_session(log, stamp),
         load=lambda row: logs.session_from_cache(sid, str(log), stamp.mtime, row),
         dump=logs.session_to_cache)
 

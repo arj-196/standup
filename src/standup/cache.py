@@ -35,15 +35,21 @@ at all, a NullCache keeps the CLI working with zero caching.
 
 from __future__ import annotations
 
+import functools
 import importlib
 import json
 import os
 import sqlite3
+import threading
+import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+
+from . import prof
 
 SCHEMA_VERSION = 5
 PARSER_VERSION = 2  # bump when session parse logic changes (invalidates rows)
@@ -154,9 +160,14 @@ def _owned_version(module: str, attr: str) -> Callable[[], int]:
     return read
 
 
+@functools.cache
 def _live(module: str, attr: str) -> Callable[[Any], set[str]]:
     """A derivation's liveness enumerator, resolved the same lazy way. Handed
-    the log roots (`logs.Roots`), every one of which it enumerates."""
+    the log roots (`logs.Roots`), every one of which it enumerates.
+
+    Memoized, so two derivations that name the same enumerator hold the *same*
+    function — which is what lets `live_key_walk` run it once (the Rust build
+    compares fn pointers for the same end)."""
     def keys(roots) -> set[str]:
         return getattr(importlib.import_module(f".{module}", __package__), attr)(roots)
     return keys
@@ -222,6 +233,15 @@ DERIVED: tuple[Derivation, ...] = (SESSIONS, COMMIT_FILES, LOOPS, LOGS)
 class NullCache:
     """No-op fallback when the on-disk cache is unusable."""
 
+    def is_null(self) -> bool:
+        return True
+
+    def lookup(self, spec, key, stamp, load=None):
+        return None
+
+    def record(self, spec, key, stamp, stored) -> None:
+        pass
+
     def derive(self, spec, key, stamp, compute, load=None, dump=None):
         return compute()
 
@@ -240,9 +260,32 @@ class Cache:
         # once however many views ask for it.
         self._buffer: dict[str, dict[str, tuple[Stamp | None, Any]]] = {
             spec.kind: {} for spec in DERIVED}
-        self._prune_roots = None
+        # the prune's live-key enumeration, started by `prune()` and collected by
+        # `flush` — see `live_key_walk`
+        self._prune_walk: tuple[threading.Thread, list] | None = None
+
+    def is_null(self) -> bool:
+        return False
 
     # --- the one caller-side call ---------------------------------------
+
+    def lookup(self, spec: Derivation, key: str, stamp: Stamp | None,
+               load: Callable[[Any], Any | None] | None = None) -> Any | None:
+        """The first half of `derive`: the stored value, or None when there is
+        none (or it cannot be read). Computes nothing and records nothing — for
+        a caller that wants to do the compute half itself, many at once."""
+        t0 = time.perf_counter_ns()
+        row = self._buffered(spec, key, stamp)
+        if row is None:
+            row = self._stored(spec, key, stamp)
+        out = self._load(spec, row, load) if row is not None else None
+        prof.add_lazy(lambda: f"cache.lookup[{spec.kind}]",
+                      time.perf_counter_ns() - t0, int(row is not None))
+        return out
+
+    def record(self, spec: Derivation, key: str, stamp: Stamp | None, stored: Any) -> None:
+        """The second half of `derive`: file an already-dumped value."""
+        self._record(spec, key, stamp, stored, None)
 
     def derive(self, spec: Derivation, key: str, stamp: Stamp | None,
                compute: Callable[[], Any],
@@ -256,13 +299,9 @@ class Cache:
         raising on a row it cannot read) means "unreadable row", `dump`
         returning None means "do not store this".
         """
-        row = self._buffered(spec, key, stamp)
-        if row is None:
-            row = self._stored(spec, key, stamp)
-        if row is not None:
-            value = self._load(spec, row, load)
-            if value is not None:
-                return value
+        value = self.lookup(spec, key, stamp, load)
+        if value is not None:
+            return value
         value = compute()
         self._record(spec, key, stamp, value, dump)
         return value
@@ -323,7 +362,7 @@ class Cache:
         read as "everything is dead" — so with none present, nothing is pruned."""
         from . import logs
         present = logs.as_roots(roots).present()
-        self._prune_roots = present if present else None
+        self._prune_walk = _start_live_key_walk(present) if present else None
 
     def flush(self) -> None:
         """Apply all buffered writes and pruning in one transaction, then close."""
@@ -369,12 +408,19 @@ class Cache:
         return values + [row]
 
     def _apply_prune(self) -> None:
-        if self._prune_roots is None:
+        walk, self._prune_walk = self._prune_walk, None
+        if walk is None:
             return
-        for spec in DERIVED:
+        thread, box = walk
+        thread.join()
+        # A walk that raised answers nothing, and pruning nothing only costs the
+        # next run a smaller cache.
+        if not box:
+            return
+        derived, lives = box[0]
+        for spec, live in zip(derived, lives):
             if spec.live_keys is None:
                 continue
-            live = spec.live_keys(self._prune_roots)
             existing = {r[0] for r in
                         self._conn.execute(f"SELECT {spec.key_column} FROM {spec.kind}")}
             stale = existing - live
@@ -382,6 +428,57 @@ class Cache:
                 self._conn.executemany(
                     f"DELETE FROM {spec.kind} WHERE {spec.key_column}=?",
                     [(k,) for k in stale])
+
+
+def live_key_walk(derived: tuple[Derivation, ...], roots) -> list[set[str]]:
+    """Enumerate every derivation's live keys, the derivations side by side, and
+    each *distinct* enumerator once (Sessions and Loops share one: a walk of the
+    whole log tree is the cost, and it is the same walk).
+
+    One entry per derivation, in declaration order; a derivation with no
+    enumerator gets an empty set that `_apply_prune` never reads."""
+    distinct: list[Callable] = []
+    for d in derived:
+        if d.live_keys is not None and not any(d.live_keys is g for g in distinct):
+            distinct.append(d.live_keys)
+    if distinct:
+        with ThreadPoolExecutor(max_workers=len(distinct)) as ex:
+            answers = list(ex.map(lambda f: f(roots), distinct))
+    else:
+        answers = []
+    out: list[set[str]] = []
+    for d in derived:
+        if d.live_keys is None:
+            out.append(set())
+        else:
+            at = next(i for i, g in enumerate(distinct) if g is d.live_keys)
+            out.append(answers[at])
+    return out
+
+
+def _start_live_key_walk(roots) -> tuple[threading.Thread, list]:
+    """Start `live_key_walk` on a background thread, to be collected at flush.
+
+    Started when the sweep tells the cache the logs are on disk, so it runs while
+    the view does its own (git) work, and `flush` only collects it. The cost of
+    asking early rather than at flush: a log born in between is not in the set, so
+    a row written for it this run is pruned — it is parsed again next time and
+    nothing else changes, which is all a miss ever costs. A log deleted in
+    between is simply pruned one run later (ADR 0001 § the accelerator protocol,
+    as the Rust build).
+    """
+    box: list = []
+    derived = DERIVED
+
+    def run() -> None:
+        try:
+            box.append((derived, live_key_walk(derived, roots)))
+        except Exception:
+            pass
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread, box
 
 
 def _ddl(spec: Derivation) -> str:

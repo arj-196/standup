@@ -39,9 +39,12 @@ def test_git_subprocesses_have_exactly_one_calling_module():
 
     A source scan, so it catches the mistake at the moment it is written:
     a `subprocess` call whose argv opens with `git`, or a reach for the
-    private runner by call or by import.
+    private runner by call or by import. The one site spells its program
+    `_git_program()` — `git` as `PATH` names it, with macOS's `/usr/bin/git`
+    stub resolved to the real binary it forwards to — so that spelling counts as
+    the literal.
     """
-    argv = re.compile(r"""subprocess\.\w+\(\s*\[\s*["']git["']""")
+    argv = re.compile(r"""subprocess\.\w+\(\s*\[\s*(?:["']git["']|_git_program\(\))""")
     runner = re.compile(r"gitstate\._?git\(|import\s+[^\n]*\b_git\b")
     offenders = {}
     for py in sorted(SRC.rglob("*.py")):
@@ -284,3 +287,44 @@ def test_adding_a_remote_flips_committed_work_back_to_unpushed(scratch_repo,
     assert [c.subject for c in entry.checkouts[0].unpushed] == [subject,
                                                                 "Initial commit"]
     assert entry.done == []
+
+
+# --- locating, then asking -----------------------------------------------------
+
+
+def test_locating_then_asking_one_repo_matches_discovering_all(scratch_repo, tmp_path):
+    """`discover_repos` is `locate_repos` then `entries_of` over all of them, so a
+    view that picks one repo between the two reads the same entry the whole scan
+    would hold for it."""
+    one = scratch_repo("one")
+    two = scratch_repo("two")
+    wt = two.add_worktree(tmp_path / "two-wt", branch="feature")
+    one.write("a.txt", "a\n")
+    wt.write("b.txt", "b\n")
+    cwds = [str(one.path), str(two.path), str(wt.path)]
+
+    everything = gitstate.discover_repos(cwds, _yesterday())
+    located = gitstate.locate_repos(cwds)
+    assert [l.name for l in located] == ["one", "two"]
+    for at, whole in zip(located, everything):
+        assert at.main_path == whole.main_path
+        assert gitstate.entries_of([at], _yesterday()) == [whole]
+
+
+def test_a_checkout_whose_path_has_a_newline_still_resolves(scratch_repo):
+    """The two repo questions travel in one `rev-parse`; a path that holds a
+    newline cannot be split back into two lines, so it is asked the old way —
+    and answers the same."""
+    repo = scratch_repo("odd\nname")
+
+    top, key = gitstate.resolve_checkout(str(repo.path))
+
+    assert top.endswith("odd\nname")
+    assert key.endswith("odd\nname/.git")
+
+
+def test_a_directory_outside_git_does_not_resolve(tmp_path):
+    """Not a repo is None whichever way it is asked."""
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert gitstate.resolve_checkout(str(plain)) is None

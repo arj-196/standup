@@ -46,11 +46,12 @@ import json
 import os
 import re
 import shlex
+import time
 from datetime import datetime
 from pathlib import Path
 
 from . import cache as cache_mod
-from . import logs
+from . import logs, prof
 from .logs import (ACTING, SETTLED, THINKING, EditBlock, Part, Prompt, ToolCall,
                    ToolResult, TurnUsage)
 from .models import Session
@@ -491,13 +492,21 @@ def parse_log(path: Path) -> logs.ParsedLog:
     return logs.walk(Reader(path), path, session)
 
 
-def swept_session(log: Path, stamp: cache_mod.Stamp, cache) -> Session:
-    """One rollout's inbox facts, through the Derived Cache. No prefilter: a
+def scan_session(log: Path, stamp: cache_mod.Stamp) -> Session:
+    """One rollout's inbox facts, computed: pure, no cache. No prefilter: a
     rollout's facts ride lines a cheap scan cannot tell apart, and the full
     reading's row is the one the other views ask for anyway."""
+    t0 = time.perf_counter_ns()
+    session = parse_log(log).session
+    prof.add("codex.parse_log(MISS)", time.perf_counter_ns() - t0, stamp.size)
+    return session
+
+
+def swept_session(log: Path, stamp: cache_mod.Stamp, cache) -> Session:
+    """One rollout's inbox facts, through the Derived Cache."""
     sid = session_id_of(log)
     return cache.derive(
         cache_mod.SESSIONS, cache_id(log), stamp,
-        compute=lambda: parse_log(log).session,
+        compute=lambda: scan_session(log, stamp),
         load=lambda row: logs.session_from_cache(sid, str(log), stamp.mtime, row),
         dump=logs.session_to_cache)

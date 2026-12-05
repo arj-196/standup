@@ -33,7 +33,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import cache as cache_mod
-from . import gitstate, handles, join, logs, transcript
+from . import gitstate, handles, join, logs, prof, transcript
 from .models import RepoEntry, Session
 
 DEFAULT_PROJECTS_DIR = logs.DEFAULT_PROJECTS_DIR
@@ -139,7 +139,8 @@ class Universe:
     def sessions(self) -> list[Session]:
         """Every Session of the Scan Universe, newest parse served warm."""
         if self._sessions is None:
-            self._sessions = logs.scan_sessions(self.roots, self.cache)
+            self._sessions = prof.span(
+                "scan_sessions", lambda: logs.scan_sessions(self.roots, self.cache))
         return self._sessions
 
     @property
@@ -158,9 +159,39 @@ class Universe:
         if self._entries is None or self._entries[0] != since:
             sessions = self.sessions()
             entries = gitstate.discover_repos([s.cwd for s in sessions if s.cwd], since)
-            join.attribute(entries, sessions, self.cache)
+            prof.span("join.attribute", lambda: join.attribute(entries, sessions, self.cache))
             self._entries = (since, entries)
         return self._entries[1]
+
+    def scoped_entry(self, since: datetime, pick):
+        """One Repo Entry — the one a view is about — without asking git anything
+        about the others (ADR 0001 § One module owns the scan).
+
+        `entries` is the whole pipeline over every repo; a view that names one
+        repo needs every repo's *name* (a Project Handle is resolved against all
+        of them, and its shortest unambiguous form depends on all of them) but
+        only that one repo's git state. So: locate every repo (one `git worktree
+        list` each), hand `pick` the Targets they make — exactly the ones
+        `entries` would — and read and attribute only the chosen one. Its result
+        is what `entries` would have held for it, since attribution is per-entry;
+        when two repos share a Target the later one wins, as a dict over
+        `entries` has it.
+
+        `pick(targets)` returns the chosen Target; its errors propagate
+        untouched. Returns `(targets, chosen, entry)`.
+        """
+        sessions = self.sessions()
+        located = gitstate.locate_repos([s.cwd for s in sessions if s.cwd])
+
+        # `{Target: repo}`: first-seen position, later repo wins
+        by_target = {handles.Target(at.name, at.main_path): at for at in located}
+        targets = list(by_target)
+        hit = pick(targets)
+        at = by_target[hit]
+
+        (entry,) = gitstate.entries_of([at], since)
+        prof.span("join.attribute", lambda: join.attribute([entry], sessions, self.cache))
+        return targets, hit, entry
 
     # --- identity ------------------------------------------------------------
 
@@ -172,6 +203,20 @@ class Universe:
         if cwd not in self._owners:
             self._owners[cwd] = owner_of(cwd)
         return self._owners[cwd]
+
+    def warm_owners(self) -> None:
+        """Answer `owner` for every distinct Session cwd at once, on the git
+        worker pool.
+
+        A view that asks about *all* Sessions (`targets`, `sessions_in`) would
+        otherwise pay for each directory's git spawns one after another; the
+        answers are the same ones `owner` would compute lazily, only computed
+        side by side. Directories already answered are not asked again.
+        """
+        wanted = [cwd for cwd in dict.fromkeys(s.cwd for s in self.sessions() if s.cwd)
+                  if cwd not in self._owners]
+        for cwd, owner in zip(wanted, gitstate.pool(wanted, owner_of)):
+            self._owners[cwd] = owner
 
     def targets(self, repos_only: bool = False) -> list[handles.Target]:
         """The Scan Universe as resolvable Project Handles, one per Repo Entry.
@@ -185,6 +230,7 @@ class Universe:
         answer comes from git: a name the Watch cannot produce a single git
         event for is not something it can watch.
         """
+        self.warm_owners()
         seen: dict[str, handles.Target] = {}
         for cwd in dict.fromkeys(s.cwd for s in self.sessions() if s.cwd):
             owner = self.owner(cwd)
@@ -195,6 +241,7 @@ class Universe:
 
     def sessions_in(self, key: str) -> list[Session]:
         """Every Session that ran in one Repo Entry, worktrees included."""
+        self.warm_owners()
         out = []
         for s in self.sessions():
             owner = self.owner(s.cwd)
@@ -314,8 +361,8 @@ def open_universe(projects_dir: str | Path | None = None,
         raise UniverseError(
             f"standup: no Claude Code logs found at {wanted.claude}, "
             f"and no Codex logs at {wanted.codex}")
-    cache = cache_mod.open_cache()
+    cache = prof.span("cache.open", cache_mod.open_cache)
     try:
         yield Universe(present, cache)
     finally:
-        cache.flush()
+        prof.span("cache.flush", cache.flush)

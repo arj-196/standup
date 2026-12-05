@@ -245,3 +245,39 @@ def test_the_views_above_cover_every_declaration(
         _run(capsys, projects_dir, *argv)
 
     assert {spec.kind for spec in cache_mod.DERIVED if not _rows(spec.kind)} == set()
+
+
+def test_the_prune_snapshot_never_drops_a_live_log_and_a_gone_one_goes_by_the_next_run(
+        projects_dir, session_log):
+    """The prune's live-key walk starts when the sweep calls `prune()` (so it
+    can run beside the view's work) and is collected at `flush`
+    (ADR 0001 § the accelerator protocol). That makes the live set a snapshot
+    taken *some time between the two*, so a log that appears or disappears in
+    that window may or may not be in it. Either way it is only ever a cache
+    miss, never a wrong answer — and what was on disk throughout is always kept,
+    and what is gone by the next run is always pruned."""
+    kept, gone, born = (f"1a2b3c4d-0000-4000-8000-00000000000{n}" for n in (1, 2, 3))
+    kept_log = session_log(session_id=kept).save(projects_dir)
+    gone_log = session_log(session_id=gone).save(projects_dir)
+
+    c = cache_mod.open_cache()
+    for sid, log in ((kept, kept_log), (gone, gone_log)):
+        c.derive(cache_mod.SESSIONS, sid, cache_mod.Stamp.of(log),
+                 compute=lambda: {"agent": "claude"})
+    c.prune(projects_dir)
+    # between the sweep and the flush: one log appears and gets a row, another
+    # disappears
+    born_log = session_log(session_id=born).save(projects_dir)
+    c.derive(cache_mod.SESSIONS, born, cache_mod.Stamp.of(born_log),
+             compute=lambda: {"agent": "claude"})
+    gone_log.unlink()
+    c.flush()
+
+    assert kept in _rows("sessions"), "a log on disk throughout is never pruned"
+
+    c = cache_mod.open_cache()
+    c.prune(projects_dir)
+    c.flush()
+    second = _rows("sessions")
+    assert kept in second
+    assert gone not in second, "a deleted log is pruned by the next run"

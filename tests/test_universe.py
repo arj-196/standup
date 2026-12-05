@@ -212,3 +212,51 @@ def test_standing_outside_the_scan_universe_is_an_error(projects_dir, monkeypatc
         with pytest.raises(universe.UniverseError) as e:
             u.newest_session_in(None)
     assert "not inside a git repo" in str(e.value)
+
+
+# --- the scoped entry -------------------------------------------------------
+
+def test_a_scoped_entry_is_what_the_whole_pipeline_holds_for_that_repo(
+        scratch_repo, tmp_path, projects_dir, session_log):
+    """`scoped_entry` is `entries` for one repo without asking about the
+    others: the same Targets, and for the chosen one the very entry (pending
+    files, unpushed commits, attributions) the whole pipeline holds."""
+    one = scratch_repo("one")
+    two = scratch_repo("two")
+    wt = two.add_worktree(tmp_path / "two-wt", branch="feature")
+    one.write("alpha.py", "print('one')\n")
+    two.write("beta.py", "print('two')\n")
+    wt.write("gamma.py", "print('three')\n")
+    session_log(cwd=str(one.path)).save(projects_dir)
+    session_log(cwd=str(two.path),
+                session_id="2a2a2a2a-0000-4000-8000-000000000002").save(projects_dir)
+    session_log(cwd=str(wt.path),
+                session_id="3b3b3b3b-0000-4000-8000-000000000003").save(projects_dir)
+
+    since = _yesterday()
+    with universe.open_universe(projects_dir) as u:
+        whole = u.entries(since)
+    all_targets = [handles.Target(e.name, e.main_path) for e in whole]
+    assert len(whole) == 2
+
+    for want in all_targets:
+        with universe.open_universe(projects_dir) as u:
+            targets, hit, entry = u.scoped_entry(
+                since, lambda ts: next(t for t in ts if t == want))
+        assert targets == all_targets
+        assert hit == want
+        assert entry == next(e for e in whole if e.main_path == want.path)
+
+
+def test_a_scoped_entry_passes_the_pickers_error_through(
+        scratch_repo, projects_dir, session_log):
+    """What `pick` says goes back untouched, and nothing was read for it."""
+    repo = scratch_repo("tt")
+    session_log(cwd=str(repo.path)).save(projects_dir)
+
+    def nope(_targets):
+        raise handles.HandleError("nope")
+
+    with universe.open_universe(projects_dir) as u:
+        with pytest.raises(handles.HandleError, match="nope"):
+            u.scoped_entry(_yesterday(), nope)

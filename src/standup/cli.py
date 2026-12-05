@@ -13,7 +13,7 @@ from . import artifacts
 from . import clock
 from . import audit as audit_mod
 from . import brief as brief_mod
-from . import cost, handles, logs, loops, rates, render, termout, transcript, universe
+from . import cost, handles, logs, loops, prof, rates, render, termout, transcript, universe
 
 # the Recent Window (ADR 0001 § the Recent Window); --since overrides
 RECENT_WINDOW_DAYS = 7
@@ -755,11 +755,10 @@ def _cmd_diff(argv: list[str]) -> int:
     # the cache holds the typed readings this view's attribution asks for, and
     # is flushed on the way out of the block whichever way this goes
     with universe.open_universe(args.projects_dir, args.codex_dir) as u:
-        entries = u.entries(since)
+        # one repo's git state, not every repo's (`Universe.scoped_entry`)
+        _, _, entry = u.scoped_entry(
+            since, lambda targets: u.resolve_repo(repo, targets, "standup diff"))
         sessions = u.sessions()
-
-        by_target = {handles.Target(e.name, e.main_path): e for e in entries}
-        entry = by_target[u.resolve_repo(repo, list(by_target), "standup diff")]
 
         sessions_by_id = {s.session_id: s for s in sessions}
         titles = {s.session_id: s.title for s in sessions}
@@ -962,34 +961,51 @@ def _cmd_inbox(argv: list[str]) -> int:
     window = args.since or f"{RECENT_WINDOW_DAYS}d"
 
     with universe.open_universe(args.projects_dir, args.codex_dir) as u:
-        entries = u.entries(since)
+        # A view of one repo (`standup <repo>`) needs every repo's name but only
+        # that repo's git state, so it reads one entry instead of all of them
+        # (`Universe.scoped_entry`). `--json` prints every entry whichever repo
+        # was named, so it takes the whole pipeline.
+        scoped = scoped_error = entries = None
+        if args.repo and not args.json:
+            try:
+                scoped = prof.span("inbox.scoped_entry", lambda: u.scoped_entry(
+                    since, lambda targets: u.resolve_repo(args.repo, targets, "standup")))
+            except Exception as e:      # raised below, where the whole pipeline raised it
+                scoped_error = e
+        else:
+            entries = prof.span("inbox.entries", lambda: u.entries(since))
         sessions = u.sessions()
 
         # Session Briefs (ADR 0003 § the Session Brief): read-only join, then
         # drop the artifacts of dead logs — both kinds, through the one store
         # (ADR 0003 § the Artifact store).
-        briefs = brief_mod.load_for_sessions(sessions)
+        briefs = prof.span("inbox.briefs", lambda: brief_mod.load_for_sessions(sessions))
         live_ids = {s.session_id for s in sessions}
-        brief_mod.STORE.prune_orphans(live_ids)
-        audit_mod.STORE.prune_orphans(live_ids)
+
+        def prune() -> None:
+            brief_mod.STORE.prune_orphans(live_ids)
+            audit_mod.STORE.prune_orphans(live_ids)
+        prof.span("inbox.prune_orphans", prune)
+
+        if scoped_error is not None:
+            raise scoped_error
+        if scoped is not None:
+            targets, hit, entry = scoped
+            # the handle the footer hint should echo: what currently resolves to
+            # this project, which is not necessarily what the user typed
+            shown = handles.handle_of(hit, targets)
+            print(render.render_detail(entry, now, show_all=args.all,
+                                       window=window, briefs=briefs,
+                                       handle=shown[0] if shown else hit.name))
+            return 0
 
         if args.json:
             print(_to_json(entries, sessions, since, now))
             return 0
 
-        if args.repo:
-            by_target = {handles.Target(e.name, e.main_path): e for e in entries}
-            hit = u.resolve_repo(args.repo, list(by_target), "standup")
-            # the handle the footer hint should echo: what currently resolves to
-            # this project, which is not necessarily what the user typed
-            shown = handles.handle_of(hit, list(by_target))
-            print(render.render_detail(by_target[hit], now, show_all=args.all,
-                                       window=window, briefs=briefs,
-                                       handle=shown[0] if shown else hit.name))
-            return 0
-
-        print(render.render_overview(entries, since, now, show_all=args.all,
-                                     window=window, briefs=briefs))
+        text = prof.span("inbox.render", lambda: render.render_overview(
+            entries, since, now, show_all=args.all, window=window, briefs=briefs))
+        print(text)
         if args.all:  # optional notional-load footer, retrospective only (CONTEXT.md)
             sc = cost.scan_session_costs(u.roots, since, u.cache)
             print(render.render_cost_footer(sc, window))
@@ -1017,6 +1033,12 @@ _USER_ERRORS = (universe.UniverseError, handles.HandleError, transcript.HandleEr
 
 
 def main(argv: list[str] | None = None) -> int:
+    code = prof.span("total", lambda: _main(argv))
+    prof.report()
+    return code
+
+
+def _main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     # object-first -> verb-first, before anything is dispatched
     # (ADR 0005 § two grammars)

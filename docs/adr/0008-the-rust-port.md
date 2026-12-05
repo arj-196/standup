@@ -48,8 +48,15 @@ Test helpers follow suit: `tests/support/{sessions,codex_sessions,repos,llm}.py`
 **When the two disagree, Python is right** until cutover. Rust is changed to
 match; Python is never changed to make Rust pass.
 
-- the one sanctioned Python change is the clock seam (`clock.now()`, honouring
-  `STANDUP_NOW`), and it must not change output when the variable is unset.
+- two Python changes are sanctioned, and neither changes output: the clock seam
+  (`clock.now()`, honouring `STANDUP_NOW`; no effect when the variable is
+  unset), and the startup optimisations mirrored *from* Rust (flat git pool,
+  one-spawn `rev-parse`, the macOS stub, `join`'s edit index, `scoped_entry`,
+  the lookup-parse-record sweep, the early prune walk, `prof`). The second is a
+  measurement, not a fix: the same design in both builds, so the remaining gap
+  is the language's (inbox, warm: Python 4.2 s before, 1.2 s after, Rust
+  0.45 s; cold cache: 18.1 s, 15.0 s, 1.95 s). Old Python against new Python
+  differs on 0 of the parity corpus's 1776 variants.
 - `uv run pytest` must stay green throughout; a Python regression blocks the port.
 - a Python bug found during the port is ported *as is*; fixing it is a separate
   change made to Python first, then mirrored.

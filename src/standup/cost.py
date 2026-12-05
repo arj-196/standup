@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import logs, universe
+from . import gitstate, logs, universe
 from .models import Session
 
 _EPOCH = datetime.min.replace(tzinfo=timezone.utc)
@@ -222,8 +222,10 @@ def group_by_project(session_costs: list[SessionCost],
     last few sessions cost, however cheap). A session that counted no dated
     turn sorts last under "recent" rather than borrowing a rank.
     """
+    # each distinct cwd is asked once, all of them side by side (an owner is a
+    # git spawn or two, and a scan has a hundred directories)
     cwds = list(dict.fromkeys(sc.session.cwd for sc in session_costs if sc.session.cwd))
-    owners = {cwd: universe.owner_of(cwd) for cwd in cwds}
+    owners = dict(zip(cwds, gitstate.pool(cwds, universe.owner_of)))
 
     projects: dict[str, ProjectCost] = {}
     for sc in session_costs:
