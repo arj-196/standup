@@ -1,9 +1,1 @@
-__pycache__/
-*.pyc
-.venv/
-dist/
-.pytest_cache/
-
-# Rust port parity harness (generated)
-parity/corpus/
-parity/out/
+/target/

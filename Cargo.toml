@@ -1,0 +1,28 @@
+[package]
+name = "standup"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "standup"
+path = "src/lib.rs"
+
+[[bin]]
+name = "standup"
+path = "src/main.rs"
+
+[dependencies]
+chrono = "=0.4.45"
+clap = { version = "=4.6.10", features = ["derive"] }
+crossterm = "=0.29.0"
+flate2 = "=1.1.11"
+indexmap = { version = "=2.14.2", features = ["serde"] }
+ratatui = "=0.30.2"
+regex = "=1.13.2"
+rusqlite = { version = "=0.43.0", features = ["bundled"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = { version = "=1.0.154", features = ["preserve_order", "float_roundtrip"] }
+syntect = { version = "=5.3.0", default-features = false, features = ["default-fancy"] }
+
+[dev-dependencies]
+tempfile = "=3.27.0"

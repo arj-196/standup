@@ -75,23 +75,31 @@ parent's lane keeps the `Agent` Call, the worker gets its own number.
 
 ## The stream/UI boundary
 
-**Textual** is Standup's second dependency. The Watch needs alt-screen,
-keystrokes, scrollback, expand/collapse and timed animation; hand-rolling
-ANSI/termios means owning a mini-framework forever, and `rich` alone is
-rendering without input handling.
+**`ratatui` + `crossterm`** are the Watch's terminal layer. The Watch needs
+alt-screen, keystrokes, scrollback, expand/collapse and timed animation;
+hand-rolling ANSI/termios means owning a mini-framework forever. (The Python
+build used Textual; `watchui` was rewritten on ratatui at the port, keeping
+Textual's behaviour where users could feel it — the scroll anchor, the wheel
+step, the double-click window, toast timing. ADR 0008 § the dependency mapping.)
 
-**Containment rule: the event stream is plain Python with no textual imports.**
-JSONL tail and git observation resolve to typed Feed Events; textual is imported
-only by the watch UI module, so the inbox/cost/session path never grows a TUI
+`watchui` is an Elm-style split: one `WatchApp` struct, *update* methods
+(`handle_key`, `handle_mouse`, `tick`, `resize`, the focus pair) that only
+mutate state, and a pure `draw` onto a `ratatui::Frame`. Only `run` touches the
+real terminal, so every transition and rendered row is testable on
+`ratatui::backend::TestBackend`.
+
+**Containment rule: the event stream names no terminal crate.** JSONL tail and
+git observation resolve to typed Feed Events; ratatui and crossterm are
+imported only by `watchui`, so the inbox/cost/session path never grows a TUI
 dependency.
 
-Unplanned payoff: the diff row renderer sits on the Textual-free side, so the
+Unplanned payoff: the diff row renderer sits on the terminal-free side, so the
 Watch and the Attributed Diff call the same code and the rules below cannot
 drift between the two surfaces.
 
 **The row model sits on that side too — the containment rule, one layer further
-out.** A feed entry's *content* is `watchrow.EventRow`, plain Python holding no
-`Text` and no cell widths: which later event its Change Run admits, how each
+out.** A feed entry's *content* is `watchrow::EventRow`, plain data holding no
+styled spans and no cell widths: which later event its Change Run admits, how each
 witness folds, where the collapsed window sits, what the typing animation still
 owes, how a Call's input decomposes into body rows, and whether there is
 anything to disclose. `EventWidget` holds one and draws it. The line between
@@ -106,9 +114,9 @@ body threshold *is* its header's (§ Calls). One constant with two readers, not
 two kept equal by hand.
 
 Payoff: every bound below is table-testable over Feed Events
-(`tests/test_watch_rows.py`) rather than only through a mounted Textual app, and
-what still needs a widget is only what is about drawing
-(`tests/test_watch_render.py`). Accepted cost: one indirection at each call site
+(`tests/watch_rows.rs`, which also source-scans `src/watchrow.rs` for any
+terminal crate) rather than only through a mounted app, and what still needs a
+widget is only what is about drawing (`tests/watch_render.rs`). Accepted cost: one indirection at each call site
 (`w.row.shown_chars`), and a widget that must drop its highlight cache when the
 row it holds absorbs something — the one piece of bookkeeping the split creates.
 
@@ -174,7 +182,7 @@ and by nothing that could see the stream object itself.
 Deliberately *not* moved: the git watcher's seeding. It runs in the constructor,
 against the checkouts it was handed, so building a stream still shells out to
 `git` — a scratch repo is the whole of that environment. The ground-truth half of
-the Watch *is* git; faking it would test the fake (`tests/support/repos.py`).
+the Watch *is* git; faking it would test the fake (`tests/support/repos.rs`).
 
 **The UI reads published types only.** Two facts the UI used to take from the
 stream's insides now travel on them:
@@ -545,10 +553,9 @@ line.
 still clips. **The feed's own text may be shortened; the code it is quoting may
 not.**
 
-Folding is done by the widget, not the terminal or Textual's CSS. Every row it
-emits is a whole row built through the same prefix, so gutter and lane are
-present on continuation rows and the `no_wrap`/`clip` CSS is unchanged — with
-wrap off it is still what clips. That keeps the old invariant's *layout*
+Folding is done by the widget, not the terminal. Every row it emits is a whole
+row built through the same prefix, so gutter and lane are present on
+continuation rows — and with wrap off the widget still clips. That keeps the old invariant's *layout*
 guarantees while giving up its row-count guarantee.
 
 1. **The `↳` carrier.** A continuation row shows a faint `↳` where the sign would
@@ -632,7 +639,8 @@ became a scrolled view of an arbitrary diff needing `G` to undo. The same click
 on the vitals header toggled a session filter.
 
 Two facts make the fix available: terminals implement focus reporting
-(`CSI ?1004h`) and Textual enables it unconditionally; and the focus report
+(`CSI ?1004h`) and the Watch enables it unconditionally (crossterm
+`EnableFocusChange`); and the focus report
 arrives in the *same read burst* as the click that caused it.
 
 **A click arriving with the terminal regaining focus is discarded** — for
@@ -664,10 +672,11 @@ entry is **read** it, and reading uses the mouse — drag through a prompt to co
 double-click to take the entry, click a URL. Every one ends in a `Click`, and
 every one collapsed the thing being read.
 
-Two mechanics worsen it: Textual synthesises a `Click` whenever the button goes
-down and up on the same *widget*, so a **drag** is delivered as a click carrying
-the cell it was *released* on; and a double click sends `chain=1` then `chain=2`,
-the second being Textual selecting the widget's text.
+Two mechanics worsen it (Textual's, and kept by `watchui`, which synthesises
+clicks from crossterm's raw press/release the same way): a click is a button
+going down and up on the same *widget*, so a **drag** is delivered as a click
+carrying the cell it was *released* on; and a double click sends `chain=1` then
+`chain=2`, the second selecting the widget's text.
 
 **A click acts on a closed entry; once open, only its own furniture does — header
 row and left rail.** And **a gesture about reading the text is not a click**: a
@@ -721,7 +730,7 @@ diffing against an older spec would otherwise read current behaviour as a bug.
   is built from the input.
 
 - **"Highlighting is foreground only — no line washes."** The original
-  two-channel doctrine, stated in `theme.py`, the UI docstrings and the manual.
+  two-channel doctrine, stated in `theme.rs`, the UI docstrings and the manual.
   Voided by the removed-row field, which is redundant by construction — which is
   what makes it compatible with the original rule's reasoning.
 - **"Nothing reflows — rows only truncate, so the grid never breaks."** Voided by

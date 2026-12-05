@@ -1,4 +1,0 @@
-usage: standup uninstall
-
-Remove the Session Brief Stop hook from ~/.claude/settings.json.
-Leaves existing Briefs in ~/.standup/briefs/ in place. Takes no options.

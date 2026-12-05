@@ -241,7 +241,7 @@ chapters are full-width rules, and dim/bold are attributes, not colors.
 | selection | the band under the selected event's lane bar, col 8 | thick `▎` bar |
 
 The exact values (dark, light, 256- and 16-color fallbacks) live in
-`src/standup/theme.py`, one `Role` per row of this table.
+`src/theme.rs`, one `Role` per row of this table.
 
 Three markings carry the honesty rules:
 
@@ -906,7 +906,7 @@ opening with one enormous block of old news.
 | the spinner has stopped | nothing appended for 30s; the verb and its age are the last thing the log said (a long `running` is normal, a long `thinking` is not) |
 | `thinking` for far too long | either a long reasoning pass, or the session was killed in the gap after a tool returned — the log can't tell them apart. The frozen spinner is the tell |
 | `reading 0s` / `writing 0s` | the tool has already returned and the verb is inside its one-second floor. The age is honest — the tool really did take under a second |
-| almost always `thinking` | expected, and not the bug it was: the model composing genuinely is most of a turn's wall-clock. `running` shows for `Bash`, and `reading`/`writing` for their floor; if you see *nothing else, ever*, the floor is one constant (`ACT_FLOOR`) in `watchstream.py` |
+| almost always `thinking` | expected, and not the bug it was: the model composing genuinely is most of a turn's wall-clock. `running` shows for `Bash`, and `reading`/`writing` for their floor; if you see *nothing else, ever*, the floor is one constant (`ACT_FLOOR`) in `watchstream.rs` |
 | `[2] ⠹ acting 3s` | a tool with no mapped verb (an MCP tool, or one newer than the table) — and only that: a log line announcing no tool at all leaves the previous verb standing instead of falling to `acting`. The call itself lands in the feed as a **Call**, so the bar says it is in flight and the feed says what it was |
 | the feed is empty while the agent is clearly working | the only silent tools are Claude Code's local reads (`Read`, `Grep`, `Glob`, `NotebookRead`, `BashOutput`, `KillShell`) — everything else is a **Call**, and a Codex lane is never silent (its reads are shell commands). An empty feed with `reading` in the bar is the agent reading; an empty feed under `-q` is the flag, which drops Calls |
 

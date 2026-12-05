@@ -13,7 +13,7 @@ rejected: it does not match the authoritative claude.ai figure (two machines
 read ~$80 against an account meter of ~$202). With no trustworthy local source,
 Standup reports only what it can derive truthfully from the logs.
 
-Pricing comes from a **single hardcoded, dated Rate Card** (`rates.py`): base
+Pricing comes from a **single hardcoded, dated Rate Card** (`rates.rs`): base
 input and output per model, cache rates *derived* by the published multipliers,
 per-turn modifiers read from each turn's own `usage` rather than assumed. Every
 model in current use has an exact public rate, so nothing is estimated.
@@ -33,7 +33,7 @@ the cost view's analogue of "never hide dirt".
 
 The figures track the rate card, not your invoice; they will not reconcile to
 Real Spend and are not meant to. The Rate Card is a maintained constant — on a
-price change or a new model, update `rates.py` and its date.
+price change or a new model, update `rates.rs` and its date.
 
 ## Subagent usage folds into the parent Session
 

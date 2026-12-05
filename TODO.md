@@ -28,9 +28,9 @@ Two guardrails hold across all of them:
 
 ### 1. Commits that predate launch never appear
 
-`_GitWatcher.__init__` seeds `head[co]` from the current HEAD and emits a commit
+`GitWatcher::new` seeds `head[co]` from the current HEAD and emits a commit
 **Feed Event** only when HEAD *moves*
-([watchstream.py](src/standup/watchstream.py)). So a commit made two minutes
+([watchstream.rs](src/watchstream.rs)). So a commit made two minutes
 before you ran `standup watch` is invisible — the session's edits replay from
 backfill, but the commit, and now its diff, do not.
 
@@ -58,8 +58,8 @@ real work behind history review and the one item here that earns an ADR.
 The shape that preserves both guardrails: the same feed, the same widgets, the
 same keys, sourced from a closed range instead of a tail — `standup watch
 --since 3h`, or a replay of one **Session Handle**'s whole log. `watchstream`
-already turns a whole JSONL file into typed **Feed Event**s and the Textual
-layer only ever consumes those (ADR 0004 § the stream/UI boundary), so this is mostly *removing*
+already turns a whole JSONL file into typed **Feed Event**s and the UI
+layer (`watchui`) only ever consumes those (ADR 0004 § the stream/UI boundary), so this is mostly *removing*
 truncation plus a `git log`-driven commit source. Open questions: whether it is
 a flag on `watch` or its own subcommand; what the vitals header means with no
 live session; whether the **Transcript** (`standup session`) and a replayed feed

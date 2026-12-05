@@ -1,5 +1,0 @@
-usage: standup install
-
-Install the Session Brief Stop hook into ~/.claude/settings.json so
-every Claude Code session gets an out-of-band objective summary.
-Idempotent; runs a headless `claude -p` auth check. Takes no options.

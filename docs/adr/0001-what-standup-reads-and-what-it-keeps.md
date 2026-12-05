@@ -280,7 +280,7 @@ never a resurrected user knob.
 
 ## One module owns the scan
 
-**`universe.py` answers "what does Standup see"**; every view is a consumer.
+**`universe.rs` answers "what does Standup see"**; every view is a consumer.
 The pipeline (open cache → scan Sessions → discover repos → attribute → flush)
 exists once, in `open_universe()`. A view parses flags, asks, renders.
 
@@ -315,7 +315,7 @@ Two consequences worth stating:
 - **a non-repo cwd owns itself** (`is_repo=False`). `cost` spans Sessions with
   no git at all, and it needed that fallback; expressing it in the one rule
   keeps the callers from re-inventing it four ways.
-- **`handles.py` knows no git**, so Project Handle resolution is testable
+- **`handles.rs` knows no git**, so Project Handle resolution is testable
   without a checkout. Name matching is handles'; turning a *path* into a Target
   is the Universe's.
 

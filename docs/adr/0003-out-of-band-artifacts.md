@@ -46,8 +46,8 @@ surfaces each wrote their own — the inbox `stale`, the Transcript `may be
 stale`, the `audit` header `may be stale — session continued after this audit`
 — three sentences about one boolean, and the next surface added would have
 written a fourth or, as the Watch did, none at all. A surface reconstructing the
-mark is caught by a source scan (`tests/test_module_surfaces.py`); that all three
-hedge the same artifact is pinned behaviourally in `tests/test_artifacts.py`.
+mark is caught by a source scan (`tests/module_surfaces.rs`); that all three
+hedge the same artifact is pinned behaviourally in `tests/artifacts.rs`.
 
 Both generate by **shelling out to Claude Code, not the Anthropic API**, so the
 user's existing login pays. Verified 2026-07-22 (Claude Code 2.1.201): headless
@@ -62,9 +62,9 @@ the artifact existed.
 ## The Artifact store
 
 The shared model above is **one implementation**, not a shape two modules
-re-derive: `artifacts.py` owns the durable-root location, the frontmatter
+re-derive: `artifacts.rs` owns the durable-root location, the frontmatter
 round-trip, the atomic write, orphan pruning, the generation lock, and the
-staleness comparison. `brief.py` and `audit.py` are adapters — each owns only
+staleness comparison. `brief.rs` and `audit.rs` are adapters — each owns only
 the fields its kind carries and the object they become; neither reaches into
 the other. A third kind of artifact is a `Store(dirname, suffix)` plus a mapping
 function.
@@ -110,8 +110,8 @@ doctor-check go through it, and nothing else in `src/` may.
 The point is testability of the *generation logic*, which is where the bugs and
 the money are: locking, digesting, output parsing, storing and Overhead
 itemisation are exercised against a fake transport returning canned text
-(`tests/support/llm.py`), so the suite needs no `claude` binary and no network —
-the standing rule the conftest cannot enforce. Overhead recording is unchanged
+(`tests/support/llm.rs`), so the suite needs no `claude` binary and no network —
+a standing rule the tests keep, not one anything enforces. Overhead recording is unchanged
 by the seam: a `Result`'s `usage` is what a Brief's `gen_usage` and an Audit's
 `overhead` rows already carried.
 
@@ -142,10 +142,11 @@ by the seam: a `Result`'s `usage` is what a Brief's `gen_usage` and an Audit's
   `setting_sources=[]`), which is what makes a panel's cost predictable. Pushing
   either onto the other transport would trade a verified property for a shorter
   module.
-- **The Rust port speaks the SDK's wire protocol itself** (`llmpass.rs`,
+- **Standup speaks the SDK's wire protocol itself** (`llmpass.rs`,
   `agent_sdk_with`): no Rust SDK exists, so the one `query()` call is ported
-  from `claude-agent-sdk` 0.2.128 and tested line-for-line against what that
-  SDK sends to the same fake `claude` (`rust/tests/llmpass_sdk.rs`). On the
+  from the Python `claude-agent-sdk` 0.2.128 and tested line-for-line against
+  a capture of what that SDK sent to the same fake `claude`
+  (`tests/llmpass_sdk.rs`). On the
   wire: argv `--output-format stream-json --verbose --system-prompt ""
   --max-turns 1 --model <m> --setting-sources= --input-format stream-json`;
   env inherited minus `CLAUDECODE`, plus `CLAUDE_CODE_ENTRYPOINT=sdk-py`,
@@ -164,16 +165,16 @@ by the seam: a `Result`'s `usage` is what a Brief's `gen_usage` and an Audit's
   **a Python shim for `audit` only** — it would keep a Python runtime and the
   SDK as a dependency of the Rust binary for one subcommand, which is the
   dependency the port exists to drop; the protocol is small, line-framed JSON,
-  and Python stays the referee through the captured wire.
+  and the captured wire stays the referee.
 - **Open question (not decided by the user):** the SDK's `_build_command`
   emits **no** flag for `allowed_tools=[]` — `--allowedTools` only for a
   non-empty list, and the tool-disabling `--tools ""` only for `tools=[]`, a
-  different option the Python call leaves unset. So on the wire the bounds
+  different option Standup's call leaves unset. So on the wire the bounds
   above are `max_turns=1` and `setting_sources=[]`; the CLI's default tool set
   stays available, which contradicts "states an Expert's bounds exactly …
   `allowed_tools=[]`" above and "loses tool suppression" under Alternatives
-  considered. Rust mirrors Python's argv as-is (`// FINDING` in `llmpass.rs`);
-  whether to send `--tools ""` (in both) is the user's to decide.
+  considered. `llmpass.rs` sends the SDK's argv as-is (`// FINDING`);
+  whether to send `--tools ""` is the user's to decide.
 - **The fan-out is threads over blocking passes**, not an event loop the
   generator owns: `run_all` preserves the caller's order (the concluder's
   sections and the Overhead itemisation are read off it) and reports each pass as
@@ -271,7 +272,7 @@ money.
 fresh session in the target repo. Standup never writes the script.
 
 **Transport theirs, orchestration ours.** Panel passes ride the fan-out half of
-the LLM-pass seam above, which for a fan-out is the Python `claude-agent-sdk` —
+the LLM-pass seam above, which for a fan-out is the Agent SDK's wire protocol —
 the programmatic face of `claude -p`, same binary, same login, and the one
 transport that can state an Expert's bounds. No agent framework: they speak model
 APIs natively (breaking subscription billing absent a permanently-maintained

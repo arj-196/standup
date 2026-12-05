@@ -10,9 +10,17 @@ See [CONTEXT.md](CONTEXT.md) for the domain language and
 
 ## Install
 
+Needs a Rust toolchain (`rustup`), and `git` on `PATH`.
+
 ```sh
-uv tool install --editable .
+cargo install --path .        # builds a release binary into ~/.cargo/bin/standup
+standup install               # (re)registers the Session Brief Stop hook
 ```
+
+Upgrading from the old Python build: `uv tool uninstall standup` first, so the
+Python `standup` stops shadowing the new one on `PATH`. The Stop hook command is
+`standup _brief` either way, and the Derived Cache and every Brief and Audit
+under `~/.standup` carry over as they are.
 
 ## Use
 
@@ -449,24 +457,26 @@ rate-card update re-prices your history on the next run.
 ## Tests
 
 ```sh
-uv run pytest
+cargo test
+cargo clippy --all-targets -- -D warnings
 ```
 
 It runs offline and needs no `claude` binary, and it cannot reach the real
-`~/.claude` or `~/.standup`: `tests/conftest.py` repoints `$HOME` and rebinds
-every durable path Standup froze at import — autouse, so no test opts in. `git`
-is the one external binary it shells out to.
+`~/.claude` or `~/.standup`: tests never touch the process `$HOME`; each module
+that reads a root takes it as a parameter in its `_in`/`_at` form, and
+`tests/support/home.rs` builds a throwaway home to pass. `git` is the one
+external binary it shells out to.
 
 Four builders under `tests/support/` stand in for the outside world:
 
-- `codex_sessions.py` writes a Codex **Session** — a rollout in Codex's own
+- `codex_sessions.rs` writes a Codex **Session** — a rollout in Codex's own
   layout (`~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<id>.jsonl`), with the
   shapes a Claude-shaped fixture never exercises: the model on `turn_context`,
   cwd-relative `apply_patch` hunks, `exec_command` as the shell, `token_count`
   usage counting cached input inside `input_tokens`, `turn_aborted` as the
   interrupt. `fixture_codex_session()` is the canonical small one; `CodexLog`
   builds any other shape.
-- `sessions.py` writes a **Session** log in Claude Code's own layout
+- `sessions.rs` writes a **Session** log in Claude Code's own layout
   (`~/.claude/projects/<cwd-slug>/<sessionId>.jsonl`). `fixture_session()` is the
   canonical small one — a title, two edits, one captured commit hash, and priced
   per-turn usage, so both readings of a log (the inbox's prefiltered sweep and
@@ -474,17 +484,21 @@ Four builders under `tests/support/` stand in for the outside world:
   read; `SessionLog` builds any other shape line by line, and its `.subagent()`
   builds a subagent transcript that saves under the parent's
   `<sessionId>/subagents/` directory, where the cost view folds it in.
-- `repos.py` builds real scratch git repos — `make_repo()` with a remote,
+- `repos.rs` builds real scratch git repos — `make_repo()` with a remote,
   without one (a **Remoteless Repo**), or with a worktree folded into the same
   **Repo Entry**.
-- `llm.py` is a fake **LLM Pass** transport: canned text in, a result with priced
+- `llm.rs` is a fake **LLM Pass** transport: canned text in, a result with priced
   `usage` out, recording every pass it was handed. Every paid pass Standup makes
   goes through one seam (ADR 0003 § the LLM-pass seam), so this one double covers
   **Session Brief** generation, the **Expert Panel** fan-out and `install`'s
   doctor-check — which is why the suite needs no `claude` binary.
 
-All three are importable directly. The conftest also offers them as fixtures —
-`projects_dir` (an empty Claude Code root), `codex_dir` (an empty Codex root),
-`session_log`, `codex_log`, `scratch_repo` and `fake_llm` (factories over the
-four builders), `null_cache` (the **Derived Cache** switched off) — and
-`fake_home`, which is autouse and needs no asking for.
+A test crate includes the ones it needs by path
+(`#[path = "support/sessions.rs"] mod sessions;`), alongside `home.rs` (the
+throwaway home: Claude Code root, Codex root, durable root) and `cache::NullCache`
+when a test wants the **Derived Cache** switched off.
+
+The golden files under `tests/` (rendered views, transcripts, builder output,
+the Watch's diff matcher cases) were captured from the Python build Standup was
+ported from and are frozen: a deliberate output change edits its golden in the
+same change (ADR 0008 § the parity bar).
