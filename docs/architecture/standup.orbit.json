@@ -1,0 +1,1260 @@
+{
+  "format": "orbit/1",
+  "project": "Standup",
+  "rev": "65e5b01569aa315cf5c90417c0d8f1e1bc3be3b8",
+  "views": [
+    {
+      "kind": "system",
+      "label": "System",
+      "title": "What still needs a decision?",
+      "summary": "Run standup in a terminal. Git shows what is pending. Session logs help explain who changed it.",
+      "focus": "standup",
+      "nodes": [
+        {
+          "name": "Session logs",
+          "icon": "file",
+          "file": "src/logs.rs",
+          "line": 721,
+          "purpose": "Standup reads one Session per log file under ~/.claude/projects or ~/.codex/sessions. The agent determines how to read titles, edits and token counts.",
+          "detail": "Standup reads one Session per log file under ~/.claude/projects or ~/.codex/sessions. The agent determines how to read titles, edits and token counts.",
+          "edgeCases": [
+            "Either root can be absent. Standup skips Codex review workers and treats a resumed rollout as a separate Session."
+          ],
+          "id": "logs",
+          "x": 0,
+          "y": 0,
+          "shortPurpose": "Claude Code and Codex activity",
+          "subtitle": "Claude Code and Codex activity",
+          "external": true
+        },
+        {
+          "name": "Git repositories",
+          "icon": "folder",
+          "file": "src/universe.rs",
+          "line": 305,
+          "purpose": "Git supplies working tree status, branches and commit history. Standup groups worktrees that share a Git directory into one Repo Entry.",
+          "detail": "Git supplies working tree status, branches and commit history. Standup groups worktrees that share a Git directory into one Repo Entry.",
+          "edgeCases": [
+            "Remote refs reflect local knowledge. Standup does not fetch before checking what has landed."
+          ],
+          "id": "git",
+          "x": 0,
+          "y": 1,
+          "shortPurpose": "Changes in local checkouts",
+          "subtitle": "Changes in local checkouts",
+          "external": true
+        },
+        {
+          "name": "Stop hook",
+          "icon": "bell",
+          "file": "src/install.rs",
+          "line": 40,
+          "purpose": "standup install adds an asynchronous command to ~/.claude/settings.json. Claude Code runs standup _brief with a Session ID and transcript path.",
+          "detail": "standup install adds an asynchronous command to ~/.claude/settings.json. Claude Code runs standup _brief with a Session ID and transcript path.",
+          "edgeCases": [
+            "standup uninstall removes the hook and keeps existing Briefs. Codex does not trigger it."
+          ],
+          "id": "hook",
+          "x": 0,
+          "y": 2,
+          "shortPurpose": "Claude Code ends a turn",
+          "subtitle": "Claude Code ends a turn",
+          "external": true
+        },
+        {
+          "name": "Standup",
+          "icon": "inbox",
+          "file": "src/cli.rs",
+          "line": 2679,
+          "purpose": "Run standup in a terminal to see pending work. Use standup <repo> for one project or -a to include recent Done work.",
+          "detail": "Run standup in a terminal to see pending work. Use standup <repo> for one project or -a to include recent Done work.",
+          "edgeCases": [
+            "The Recent Window never hides pending changes. A ~ marks a claim, including a likely match or a generated objective."
+          ],
+          "id": "standup",
+          "x": 1,
+          "y": 1,
+          "shortPurpose": "Run standup to find pending work",
+          "subtitle": "Run standup to find pending work",
+          "runtime": "Local Rust process",
+          "delivery": "cargo install --path .",
+          "inside": {
+            "nodes": [
+              {
+                "name": "Terminal",
+                "icon": "desktop",
+                "file": "src/cli.rs",
+                "line": 2679,
+                "purpose": "Choose a command. Run standup -h for the full list and standup completion zsh for shell completion.",
+                "detail": "Choose a command. Run standup -h for the full list and standup completion zsh for shell completion.",
+                "edgeCases": [
+                  "You can put the repo before the command, as in standup <repo> diff."
+                ]
+              },
+              {
+                "name": "Triage Inbox",
+                "icon": "inbox",
+                "file": "src/cli.rs",
+                "line": 2593,
+                "purpose": "Run standup to see Active Work and Unpushed commits across repos.",
+                "detail": "Run standup to see Active Work and Unpushed commits across repos.",
+                "edgeCases": [
+                  "Use -a for Done and the Notional Cost footer."
+                ],
+                "inside": {
+                  "nodes": [
+                    {
+                      "name": "Read Sessions",
+                      "icon": "file",
+                      "file": "src/logs.rs",
+                      "line": 841,
+                      "purpose": "Read the working directories and edits recorded by each agent. Reuse unchanged Sessions from the Derived Cache.",
+                      "detail": "Read the working directories and edits recorded by each agent. Reuse unchanged Sessions from the Derived Cache.",
+                      "edgeCases": [
+                        "A log can describe edits outside its working directory."
+                      ]
+                    },
+                    {
+                      "name": "Find repos",
+                      "icon": "folder",
+                      "file": "src/universe.rs",
+                      "line": 303,
+                      "purpose": "Use the working directories to discover repositories and group linked worktrees.",
+                      "detail": "Use the working directories to discover repositories and group linked worktrees.",
+                      "edgeCases": [
+                        "A directory outside Git can still contribute to Notional Cost."
+                      ]
+                    },
+                    {
+                      "name": "Attribute",
+                      "icon": "filter",
+                      "file": "src/join.rs",
+                      "line": 307,
+                      "purpose": "Match captured commit hashes first. Mark file matches with ~ because two Sessions can touch the same path.",
+                      "detail": "Match captured commit hashes first. Mark file matches with ~ because two Sessions can touch the same path.",
+                      "edgeCases": [
+                        "Keep an Unattributed Change visible even when no Session explains it."
+                      ]
+                    },
+                    {
+                      "name": "Rank work",
+                      "icon": "inbox",
+                      "file": "src/cli.rs",
+                      "line": 2623,
+                      "purpose": "Attach available Session Briefs. Lead with Active Work grouped into Session Rollups, then compress Unpushed commits into one line per repo.",
+                      "detail": "Attach available Session Briefs. Lead with Active Work grouped into Session Rollups, then compress Unpushed commits into one line per repo.",
+                      "edgeCases": [
+                        "Committing ends the work in a Remoteless Repo. Elsewhere a branch without an upstream can still need a push."
+                      ]
+                    }
+                  ],
+                  "edges": [
+                    [
+                      0,
+                      1,
+                      "Paths",
+                      {
+                        "purpose": "Use the working directories to discover repositories and group linked worktrees.",
+                        "edgeCases": [
+                          "A directory outside Git can still contribute to Notional Cost."
+                        ]
+                      }
+                    ],
+                    [
+                      1,
+                      2,
+                      "Changes",
+                      {
+                        "purpose": "Match captured commit hashes first. Mark file matches with ~ because two Sessions can touch the same path.",
+                        "edgeCases": [
+                          "Keep an Unattributed Change visible even when no Session explains it."
+                        ]
+                      }
+                    ],
+                    [
+                      2,
+                      3,
+                      "Matches",
+                      {
+                        "purpose": "Attach available Session Briefs. Lead with Active Work grouped into Session Rollups, then compress Unpushed commits into one line per repo.",
+                        "edgeCases": [
+                          "Committing ends the work in a Remoteless Repo. Elsewhere a branch without an upstream can still need a push."
+                        ]
+                      }
+                    ]
+                  ],
+                  "handoffs": [
+                    {
+                      "from": "logs",
+                      "label": "Logs"
+                    },
+                    {
+                      "from": "git",
+                      "label": "Git state"
+                    },
+                    {
+                      "to": "cache",
+                      "label": "Reuse"
+                    },
+                    {
+                      "to": "artifacts",
+                      "label": "Files"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "Repo views",
+                "icon": "folder",
+                "file": "src/universe.rs",
+                "line": 440,
+                "purpose": "Inspect the current repo with standup diff, session or watch.",
+                "detail": "Inspect the current repo with standup diff, session or watch.",
+                "edgeCases": [
+                  "These paths show the default formatted views with a Live Session for Watch."
+                ],
+                "inside": {
+                  "nodes": [
+                    {
+                      "name": "Current repo",
+                      "icon": "folder",
+                      "file": "src/universe.rs",
+                      "line": 168,
+                      "purpose": "Identify the current checkout and its shared repo.",
+                      "detail": "Identify the current checkout and its shared repo.",
+                      "edgeCases": [
+                        "Pass a repo name to select a different project."
+                      ]
+                    },
+                    {
+                      "name": "Diff",
+                      "icon": "list",
+                      "file": "src/cli.rs",
+                      "line": 2416,
+                      "purpose": "Run standup diff <repo> to inspect changes grouped by Session.",
+                      "detail": "Run standup diff <repo> to inspect changes grouped by Session.",
+                      "edgeCases": [
+                        "Use @ followed by a commit hash to inspect one commit."
+                      ]
+                    },
+                    {
+                      "name": "Session",
+                      "icon": "file",
+                      "file": "src/cli.rs",
+                      "line": 2361,
+                      "purpose": "Run standup session to read the newest Transcript here or provide a Session Handle.",
+                      "detail": "Run standup session to read the newest Transcript here or provide a Session Handle.",
+                      "edgeCases": [
+                        "--raw prints the original log without the formatted header."
+                      ]
+                    },
+                    {
+                      "name": "Watch",
+                      "icon": "eye",
+                      "file": "src/cli.rs",
+                      "line": 2506,
+                      "purpose": "Run standup watch to follow a Live Session in this repo.",
+                      "detail": "Run standup watch to follow a Live Session in this repo.",
+                      "edgeCases": [
+                        "Piped output cannot open the interactive view."
+                      ],
+                      "inside": {
+                        "nodes": [
+                          {
+                            "name": "Find live work",
+                            "icon": "eye",
+                            "file": "src/watchstream.rs",
+                            "line": 1151,
+                            "purpose": "Resolve a repo and discover its Live Sessions. Look for an existing Brief when adding a lane.",
+                            "detail": "Resolve a repo and discover its Live Sessions. Look for an existing Brief when adding a lane.",
+                            "edgeCases": [
+                              "Watch needs an interactive terminal."
+                            ]
+                          },
+                          {
+                            "name": "Close cache",
+                            "icon": "db",
+                            "file": "src/cli.rs",
+                            "line": 2520,
+                            "purpose": "Release the Scan Universe before entering the interactive loop.",
+                            "detail": "Release the Scan Universe before entering the interactive loop.",
+                            "edgeCases": [
+                              "Long watches do not hold the initial SQLite connection open."
+                            ]
+                          },
+                          {
+                            "name": "Follow edits",
+                            "icon": "sync",
+                            "file": "src/watchstream.rs",
+                            "line": 842,
+                            "purpose": "Read appended log records and poll checkouts for changes without a matching tool event.",
+                            "detail": "Read appended log records and poll checkouts for changes without a matching tool event.",
+                            "edgeCases": [
+                              "Git can reveal edits made by hand."
+                            ]
+                          },
+                          {
+                            "name": "Show feed",
+                            "icon": "desktop",
+                            "file": "src/cli.rs",
+                            "line": 2540,
+                            "purpose": "Render the feed in the terminal and print a snapshot when Watch exits normally.",
+                            "detail": "Render the feed in the terminal and print a snapshot when Watch exits normally.",
+                            "edgeCases": [
+                              "Use --no-wrap to change how long rows display."
+                            ]
+                          }
+                        ],
+                        "edges": [
+                          [
+                            0,
+                            1,
+                            "Lanes",
+                            {
+                              "purpose": "Release the Scan Universe before entering the interactive loop.",
+                              "edgeCases": [
+                                "Long watches do not hold the initial SQLite connection open."
+                              ]
+                            }
+                          ],
+                          [
+                            1,
+                            2,
+                            "Start",
+                            {
+                              "purpose": "Read appended log records and poll checkouts for changes without a matching tool event.",
+                              "edgeCases": [
+                                "Git can reveal edits made by hand."
+                              ]
+                            }
+                          ],
+                          [
+                            2,
+                            3,
+                            "Events",
+                            {
+                              "purpose": "Render the feed in the terminal and print a snapshot when Watch exits normally.",
+                              "edgeCases": [
+                                "Use --no-wrap to change how long rows display."
+                              ]
+                            }
+                          ]
+                        ],
+                        "handoffs": [
+                          {
+                            "from": "logs",
+                            "label": "Logs"
+                          },
+                          {
+                            "from": "git",
+                            "label": "Git state"
+                          },
+                          {
+                            "to": "cache",
+                            "label": "Reuse"
+                          },
+                          {
+                            "to": "artifacts",
+                            "label": "Files",
+                            "condition": "If a lane opens"
+                          }
+                        ]
+                      }
+                    }
+                  ],
+                  "edges": [
+                    [
+                      0,
+                      1,
+                      "diff",
+                      {
+                        "purpose": "Run standup diff <repo> to inspect changes grouped by Session.",
+                        "edgeCases": [
+                          "Use @ followed by a commit hash to inspect one commit."
+                        ]
+                      }
+                    ],
+                    [
+                      0,
+                      2,
+                      "session",
+                      {
+                        "purpose": "Run standup session to read the newest Transcript here or provide a Session Handle.",
+                        "edgeCases": [
+                          "--raw prints the original log without the formatted header."
+                        ]
+                      }
+                    ],
+                    [
+                      0,
+                      3,
+                      "watch",
+                      {
+                        "purpose": "Run standup watch to follow a Live Session in this repo.",
+                        "edgeCases": [
+                          "Piped output cannot open the interactive view."
+                        ]
+                      }
+                    ]
+                  ],
+                  "handoffs": [
+                    {
+                      "from": "logs",
+                      "label": "Logs"
+                    },
+                    {
+                      "from": "git",
+                      "label": "Git state"
+                    },
+                    {
+                      "to": "cache",
+                      "label": "Reuse"
+                    },
+                    {
+                      "to": "artifacts",
+                      "label": "Files"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "Cost",
+                "icon": "clock",
+                "file": "src/cli.rs",
+                "line": 2030,
+                "purpose": "Run standup cost to group token usage by project, add Claude subagent usage and show generated Overhead and Loops.",
+                "detail": "Run standup cost to group token usage by project, add Claude subagent usage and show generated Overhead and Loops.",
+                "edgeCases": [
+                  "Notional Cost estimates usage at listed rates. Unpriced turns stay visible."
+                ]
+              },
+              {
+                "name": "Audit",
+                "icon": "filter",
+                "file": "src/cli.rs",
+                "line": 2119,
+                "purpose": "Run standup audit <handle> to examine repeated work. Open the saved result or request a new analysis.",
+                "detail": "Run standup audit <handle> to examine repeated work. Open the saved result or request a new analysis.",
+                "edgeCases": [
+                  "A missing Audit or --refresh can trigger paid passes."
+                ],
+                "inside": {
+                  "nodes": [
+                    {
+                      "name": "Find Loops",
+                      "icon": "sync",
+                      "file": "src/cli.rs",
+                      "line": 2132,
+                      "purpose": "Resolve a Session Handle and show measured repetition and Notional Cost before reading the Audit.",
+                      "detail": "Resolve a Session Handle and show measured repetition and Notional Cost before reading the Audit.",
+                      "edgeCases": [
+                        "A Session can have no significant Loops."
+                      ]
+                    },
+                    {
+                      "name": "Reuse Audit",
+                      "icon": "bookmark",
+                      "file": "src/cli.rs",
+                      "line": 2153,
+                      "purpose": "Display the saved conclusion and check whether newer activity makes it stale.",
+                      "detail": "Display the saved conclusion and check whether newer activity makes it stale.",
+                      "edgeCases": [
+                        "Use --refresh to request another paid analysis."
+                      ]
+                    },
+                    {
+                      "name": "Build digest",
+                      "icon": "file",
+                      "file": "src/auditgen.rs",
+                      "line": 359,
+                      "purpose": "On a miss or refresh, combine selected turns with Loop evidence and context from sibling Sessions in the same Repo Entry.",
+                      "detail": "On a miss or refresh, combine selected turns with Loop evidence and context from sibling Sessions in the same Repo Entry.",
+                      "edgeCases": [
+                        "An empty digest stops generation."
+                      ]
+                    },
+                    {
+                      "name": "Ask Experts",
+                      "icon": "chat",
+                      "file": "src/auditgen.rs",
+                      "line": 375,
+                      "purpose": "Send the evidence to four Experts in parallel through the Claude CLI.",
+                      "detail": "Send the evidence to four Experts in parallel through the Claude CLI.",
+                      "edgeCases": [
+                        "If a pass fails, Standup does not save a partial Audit."
+                      ]
+                    },
+                    {
+                      "name": "Conclude",
+                      "icon": "check",
+                      "file": "src/auditgen.rs",
+                      "line": 382,
+                      "purpose": "A final pass weighs the reports. Save its conclusion and the usage for all passes, then reload the Audit.",
+                      "detail": "A final pass weighs the reports. Save its conclusion and the usage for all passes, then reload the Audit.",
+                      "edgeCases": [
+                        "Treat the conclusion as a claim. The Loop counts come from the log."
+                      ]
+                    }
+                  ],
+                  "edges": [
+                    [
+                      0,
+                      1,
+                      "Saved",
+                      {
+                        "purpose": "Display the saved conclusion and check whether newer activity makes it stale.",
+                        "edgeCases": [
+                          "Use --refresh to request another paid analysis."
+                        ]
+                      }
+                    ],
+                    [
+                      0,
+                      2,
+                      "New",
+                      {
+                        "purpose": "On a miss or refresh, combine selected turns with Loop evidence and context from sibling Sessions in the same Repo Entry.",
+                        "edgeCases": [
+                          "An empty digest stops generation."
+                        ]
+                      }
+                    ],
+                    [
+                      2,
+                      3,
+                      "Evidence",
+                      {
+                        "purpose": "Send the evidence to four Experts in parallel through the Claude CLI.",
+                        "edgeCases": [
+                          "If a pass fails, Standup does not save a partial Audit."
+                        ]
+                      }
+                    ],
+                    [
+                      3,
+                      4,
+                      "Reports",
+                      {
+                        "purpose": "A final pass weighs the reports. Save its conclusion and the usage for all passes, then reload the Audit.",
+                        "edgeCases": [
+                          "Treat the conclusion as a claim. The Loop counts come from the log."
+                        ]
+                      }
+                    ]
+                  ],
+                  "handoffs": [
+                    {
+                      "from": "logs",
+                      "label": "Logs"
+                    },
+                    {
+                      "from": "git",
+                      "label": "Git state",
+                      "condition": "If directory known",
+                      "steps": [
+                        "Build digest"
+                      ]
+                    },
+                    {
+                      "to": "cache",
+                      "label": "Reuse"
+                    },
+                    {
+                      "to": "artifacts",
+                      "label": "Files"
+                    },
+                    {
+                      "to": "claude",
+                      "label": "Prompt",
+                      "steps": [
+                        "Ask Experts"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "Stop event",
+                "icon": "bell",
+                "file": "src/install.rs",
+                "line": 40,
+                "purpose": "After standup install, Claude Code can invoke the same binary asynchronously.",
+                "detail": "After standup install, Claude Code can invoke the same binary asynchronously.",
+                "edgeCases": [
+                  "Installation also probes Claude. The probe can warn after the hook is already saved."
+                ]
+              },
+              {
+                "name": "Session Brief",
+                "icon": "bookmark",
+                "file": "src/briefgen.rs",
+                "line": 297,
+                "purpose": "Follow an eligible Claude Code Session through generation of a ~ objective.",
+                "detail": "Follow an eligible Claude Code Session through generation of a ~ objective.",
+                "edgeCases": [
+                  "The Stop hook skips recently summarized Sessions."
+                ],
+                "inside": {
+                  "nodes": [
+                    {
+                      "name": "Check event",
+                      "icon": "bell",
+                      "file": "src/briefgen.rs",
+                      "line": 249,
+                      "purpose": "Read the Stop event and check the transcript for an edit tool call.",
+                      "detail": "Read the Stop event and check the transcript for an edit tool call.",
+                      "edgeCases": [
+                        "Skip missing logs and recently written Briefs."
+                      ]
+                    },
+                    {
+                      "name": "Prepare text",
+                      "icon": "file",
+                      "file": "src/briefgen.rs",
+                      "line": 199,
+                      "purpose": "Detach the worker, lock this Session and extract a bounded transcript digest.",
+                      "detail": "Detach the worker, lock this Session and extract a bounded transcript digest.",
+                      "edgeCases": [
+                        "A competing worker or an empty digest stops this attempt."
+                      ]
+                    },
+                    {
+                      "name": "Ask Claude",
+                      "icon": "chat",
+                      "file": "src/briefgen.rs",
+                      "line": 209,
+                      "purpose": "Pass the digest to claude -p and parse the objective, status and body.",
+                      "detail": "Pass the digest to claude -p and parse the objective, status and body.",
+                      "edgeCases": [
+                        "An empty objective prevents a write."
+                      ]
+                    },
+                    {
+                      "name": "Save Brief",
+                      "icon": "bookmark",
+                      "file": "src/briefgen.rs",
+                      "line": 216,
+                      "purpose": "Store the Session Brief with its generation time and usage for later views.",
+                      "detail": "Store the Session Brief with its generation time and usage for later views.",
+                      "edgeCases": [
+                        "A later turn can make the ~ objective stale."
+                      ]
+                    }
+                  ],
+                  "edges": [
+                    [
+                      0,
+                      1,
+                      "Eligible",
+                      {
+                        "purpose": "Detach the worker, lock this Session and extract a bounded transcript digest.",
+                        "edgeCases": [
+                          "A competing worker or an empty digest stops this attempt."
+                        ]
+                      }
+                    ],
+                    [
+                      1,
+                      2,
+                      "Digest",
+                      {
+                        "purpose": "Pass the digest to claude -p and parse the objective, status and body.",
+                        "edgeCases": [
+                          "An empty objective prevents a write."
+                        ]
+                      }
+                    ],
+                    [
+                      2,
+                      3,
+                      "Claim",
+                      {
+                        "purpose": "Store the Session Brief with its generation time and usage for later views.",
+                        "edgeCases": [
+                          "A later turn can make the ~ objective stale."
+                        ]
+                      }
+                    ]
+                  ],
+                  "handoffs": [
+                    {
+                      "from": "logs",
+                      "label": "Logs"
+                    },
+                    {
+                      "from": "hook",
+                      "label": "Stop event"
+                    },
+                    {
+                      "to": "artifacts",
+                      "label": "Files"
+                    },
+                    {
+                      "to": "claude",
+                      "label": "Prompt"
+                    }
+                  ]
+                }
+              }
+            ],
+            "edges": [
+              [
+                0,
+                1,
+                "default",
+                {
+                  "purpose": "Run standup to see Active Work and Unpushed commits across repos.",
+                  "edgeCases": [
+                    "Use -a for Done and the Notional Cost footer."
+                  ]
+                }
+              ],
+              [
+                0,
+                2,
+                "inspect",
+                {
+                  "purpose": "Inspect the current repo with standup diff, session or watch.",
+                  "edgeCases": [
+                    "These paths show the default formatted views with a Live Session for Watch."
+                  ]
+                }
+              ],
+              [
+                0,
+                3,
+                "cost",
+                {
+                  "purpose": "Run standup cost to group token usage by project, add Claude subagent usage and show generated Overhead and Loops.",
+                  "edgeCases": [
+                    "Notional Cost estimates usage at listed rates. Unpriced turns stay visible."
+                  ]
+                }
+              ],
+              [
+                0,
+                4,
+                "new audit",
+                {
+                  "purpose": "Run standup audit <handle> to examine repeated work. Open the saved result or request a new analysis.",
+                  "edgeCases": [
+                    "A missing Audit or --refresh can trigger paid passes."
+                  ]
+                }
+              ],
+              [
+                5,
+                6,
+                "_brief",
+                {
+                  "purpose": "Follow an eligible Claude Code Session through generation of a ~ objective.",
+                  "edgeCases": [
+                    "The Stop hook skips recently summarized Sessions."
+                  ]
+                }
+              ]
+            ],
+            "handoffs": [
+              {
+                "from": "logs",
+                "label": "Logs"
+              },
+              {
+                "from": "git",
+                "label": "Git state",
+                "steps": [
+                  "Terminal"
+                ]
+              },
+              {
+                "from": "hook",
+                "label": "Stop event",
+                "steps": [
+                  "Stop event"
+                ]
+              },
+              {
+                "to": "cache",
+                "label": "Reuse",
+                "steps": [
+                  "Terminal"
+                ]
+              },
+              {
+                "to": "artifacts",
+                "label": "Files"
+              },
+              {
+                "to": "claude",
+                "label": "Prompt",
+                "steps": [
+                  "Audit",
+                  "Session Brief"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "Derived Cache",
+          "icon": "db",
+          "file": "src/cache.rs",
+          "line": 79,
+          "purpose": "Standup reuses parsed logs and Git file lists in ~/.standup/cache/cache.db. It buffers writes until the Scan Universe closes.",
+          "detail": "Standup reuses parsed logs and Git file lists in ~/.standup/cache/cache.db. It buffers writes until the Scan Universe closes.",
+          "edgeCases": [
+            "If the cache is unavailable, Standup can recompute results from the source files."
+          ],
+          "id": "cache",
+          "x": 2,
+          "y": 0,
+          "shortPurpose": "Reusable SQLite results",
+          "subtitle": "Reusable SQLite results",
+          "database": {
+            "tables": [
+              {
+                "name": "sessions",
+                "file": "src/cache.rs",
+                "line": 277,
+                "fields": {
+                  "session_id": "TEXT",
+                  "size": "INTEGER",
+                  "mtime_ns": "INTEGER",
+                  "parser_version": "INTEGER",
+                  "data": "TEXT"
+                },
+                "keys": [
+                  "session_id"
+                ],
+                "purpose": "Reuse Session metadata for discovery.",
+                "edgeCases": [
+                  "A parser version change forces a new reading."
+                ]
+              },
+              {
+                "name": "logs",
+                "file": "src/cache.rs",
+                "line": 295,
+                "fields": {
+                  "session_id": "TEXT",
+                  "size": "INTEGER",
+                  "mtime_ns": "INTEGER",
+                  "reader_version": "INTEGER",
+                  "data": "BLOB"
+                },
+                "keys": [
+                  "session_id"
+                ],
+                "purpose": "Reuse a compressed reading of turns and usage.",
+                "edgeCases": [
+                  "Subagent transcripts also have entries here."
+                ]
+              },
+              {
+                "name": "loops",
+                "file": "src/cache.rs",
+                "line": 287,
+                "fields": {
+                  "session_id": "TEXT",
+                  "size": "INTEGER",
+                  "mtime_ns": "INTEGER",
+                  "detector_version": "INTEGER",
+                  "data": "TEXT"
+                },
+                "keys": [
+                  "session_id"
+                ],
+                "purpose": "Reuse a scan for repeated tool calls.",
+                "edgeCases": [
+                  "A detector update invalidates an older scan."
+                ]
+              },
+              {
+                "name": "commit_files",
+                "file": "src/cache.rs",
+                "line": 285,
+                "fields": {
+                  "sha": "TEXT",
+                  "files": "TEXT"
+                },
+                "keys": [
+                  "sha"
+                ],
+                "purpose": "Reuse the files changed by a commit.",
+                "edgeCases": [
+                  "The hash fixes the file list, so no timestamp is needed."
+                ]
+              }
+            ],
+            "links": [],
+            "positions": [
+              [
+                0,
+                0
+              ],
+              [
+                1,
+                0
+              ],
+              [
+                0,
+                1
+              ],
+              [
+                1,
+                1
+              ]
+            ]
+          }
+        },
+        {
+          "name": "Artifacts",
+          "icon": "bookmark",
+          "file": "src/artifacts.rs",
+          "line": 272,
+          "purpose": "Markdown files under ~/.standup/briefs and ~/.standup/audits preserve generated claims and their usage. Standup checks whether the log advanced after generation.",
+          "detail": "Markdown files under ~/.standup/briefs and ~/.standup/audits preserve generated claims and their usage. Standup checks whether the log advanced after generation.",
+          "edgeCases": [
+            "The Triage Inbox prunes both kinds when their Session logs disappear. Clearing the Derived Cache leaves them intact."
+          ],
+          "id": "artifacts",
+          "x": 2,
+          "y": 1,
+          "shortPurpose": "Session Briefs and Audits",
+          "subtitle": "Session Briefs and Audits"
+        },
+        {
+          "name": "Claude CLI",
+          "icon": "sparkle",
+          "file": "src/llmpass.rs",
+          "line": 263,
+          "purpose": "Standup launches the local claude executable for a Session Brief, a new Audit or the install probe. A model call may send evidence off the device and incur cost.",
+          "detail": "Standup launches the local claude executable for a Session Brief, a new Audit or the install probe. A model call may send evidence off the device and incur cost.",
+          "edgeCases": [
+            "Reading the Triage Inbox or an existing Audit needs no model call. The provider infrastructure is outside this map."
+          ],
+          "id": "claude",
+          "x": 2,
+          "y": 2,
+          "shortPurpose": "Optional model calls",
+          "subtitle": "Optional model calls",
+          "external": true
+        }
+      ],
+      "edges": [
+        [
+          0,
+          3,
+          "Logs",
+          {
+            "purpose": "The two readers translate agent records into a common Session format.",
+            "edgeCases": [
+              "Codex uses the first prompt when it needs a title."
+            ]
+          }
+        ],
+        [
+          1,
+          3,
+          "Git state",
+          {
+            "purpose": "Standup queries Git for repo identity, status and commit evidence.",
+            "edgeCases": [
+              "A repo without a remote has no Unpushed tier."
+            ]
+          }
+        ],
+        [
+          2,
+          3,
+          "Stop event",
+          {
+            "purpose": "Claude Code supplies JSON on standard input after a turn.",
+            "edgeCases": [
+              "An ineligible transcript stops here."
+            ]
+          }
+        ],
+        [
+          3,
+          5,
+          "Files",
+          {
+            "purpose": "Views read saved claims. Successful generation writes a new Markdown file.",
+            "edgeCases": [
+              "Failed generation cannot supply a new claim."
+            ]
+          }
+        ],
+        [
+          3,
+          4,
+          "Reuse",
+          {
+            "purpose": "Standup looks up earlier results and records new ones.",
+            "edgeCases": [
+              "A changed size or modification time invalidates a log reading."
+            ]
+          }
+        ],
+        [
+          3,
+          6,
+          "Prompt",
+          {
+            "purpose": "A single pass uses claude -p. The Audit uses the stream-json protocol for its panel and conclusion.",
+            "edgeCases": [
+              "The install probe checks availability even when the hook already exists."
+            ]
+          }
+        ]
+      ],
+      "environments": [
+        {
+          "name": "Your computer",
+          "kind": "device",
+          "columns": [
+            [
+              "logs",
+              "git",
+              "hook"
+            ],
+            [
+              "standup"
+            ],
+            [
+              "cache",
+              "artifacts",
+              "claude"
+            ]
+          ],
+          "evidence": "27 Dec 2026 · src/cli.rs (Env and dispatch), src/install.rs, src/cache.rs and src/llmpass.rs at 65e5b01569aa315cf5c90417c0d8f1e1bc3be3b8"
+        }
+      ]
+    },
+    {
+      "kind": "flow",
+      "label": "Morning triage",
+      "title": "Why is this file still here?",
+      "summary": "Follow an uncommitted edit from a Session log to the Triage Inbox.",
+      "nodes": [
+        {
+          "name": "Record edit",
+          "icon": "file",
+          "file": "src/logs.rs",
+          "line": 841,
+          "purpose": "A Session log supplies an edited path and a working directory.",
+          "detail": "A Session log supplies an edited path and a working directory.",
+          "edgeCases": [
+            "A manual edit can lack this evidence."
+          ],
+          "component": "logs",
+          "id": "flow-1-0"
+        },
+        {
+          "name": "Scan logs",
+          "icon": "file",
+          "file": "src/logs.rs",
+          "line": 841,
+          "purpose": "Identify the Session files to read from the available agent roots.",
+          "detail": "Identify the Session files to read from the available agent roots.",
+          "edgeCases": [
+            "A log can describe edits outside its working directory."
+          ],
+          "component": "standup",
+          "id": "flow-1-1"
+        },
+        {
+          "id": "triage-cache",
+          "name": "Check cache",
+          "component": "cache",
+          "icon": "db",
+          "purpose": "Reuse Session metadata when the log size, modification time and parser version match.",
+          "detail": "Reuse unchanged Session metadata.",
+          "edgeCases": [
+            "On a miss Standup reads the file again."
+          ],
+          "file": "src/cache.rs",
+          "line": 277
+        },
+        {
+          "id": "triage-paths",
+          "name": "Collect paths",
+          "component": "standup",
+          "icon": "folder",
+          "purpose": "Collect the working directories reported by the Sessions before asking Git which repos they belong to.",
+          "detail": "Collect the working directories reported by the Sessions.",
+          "edgeCases": [
+            "A Session without a directory cannot lead to a checkout."
+          ],
+          "file": "src/universe.rs",
+          "line": 303
+        },
+        {
+          "name": "Find repos",
+          "icon": "folder",
+          "file": "src/universe.rs",
+          "line": 303,
+          "purpose": "Use the working directories to discover repositories and group linked worktrees.",
+          "detail": "Use the working directories to discover repositories and group linked worktrees.",
+          "edgeCases": [
+            "A directory outside Git can still contribute to Notional Cost."
+          ],
+          "component": "git",
+          "id": "flow-1-2"
+        },
+        {
+          "name": "Attribute",
+          "icon": "filter",
+          "file": "src/join.rs",
+          "line": 307,
+          "purpose": "Match captured commit hashes first. Mark file matches with ~ because two Sessions can touch the same path.",
+          "detail": "Match captured commit hashes first. Mark file matches with ~ because two Sessions can touch the same path.",
+          "edgeCases": [
+            "Keep an Unattributed Change visible even when no Session explains it."
+          ],
+          "component": "standup",
+          "id": "flow-1-3"
+        },
+        {
+          "name": "Look up Brief",
+          "icon": "bookmark",
+          "file": "src/cli.rs",
+          "line": 2623,
+          "purpose": "Look for a saved ~ objective for each Session.",
+          "detail": "Look for a saved ~ objective for each Session.",
+          "edgeCases": [
+            "A missing Brief never hides a change."
+          ],
+          "component": "artifacts",
+          "id": "flow-1-4"
+        },
+        {
+          "name": "Rank work",
+          "icon": "inbox",
+          "file": "src/cli.rs",
+          "line": 2623,
+          "purpose": "Attach available Session Briefs. Lead with Active Work grouped into Session Rollups, then compress Unpushed commits into one line per repo.",
+          "detail": "Attach available Session Briefs. Lead with Active Work grouped into Session Rollups, then compress Unpushed commits into one line per repo.",
+          "edgeCases": [
+            "Committing ends the work in a Remoteless Repo. Elsewhere a branch without an upstream can still need a push."
+          ],
+          "component": "standup",
+          "id": "flow-1-5"
+        }
+      ]
+    },
+    {
+      "kind": "flow",
+      "label": "New Audit",
+      "title": "When does an Audit cost money?",
+      "summary": "Follow a Session in a Git repo with no saved Audit. A saved result avoids both model stages unless you request --refresh.",
+      "nodes": [
+        {
+          "name": "Find Loops",
+          "icon": "sync",
+          "file": "src/cli.rs",
+          "line": 2132,
+          "purpose": "Resolve a Session Handle and show measured repetition and Notional Cost before reading the Audit.",
+          "detail": "Resolve a Session Handle and show measured repetition and Notional Cost before reading the Audit.",
+          "edgeCases": [
+            "A Session can have no significant Loops."
+          ],
+          "component": "standup",
+          "id": "flow-2-0"
+        },
+        {
+          "name": "Check storage",
+          "icon": "bookmark",
+          "file": "src/cli.rs",
+          "line": 2153,
+          "purpose": "Look for an Audit by Session ID. Here the lookup comes back empty.",
+          "detail": "No stored Audit exists for this Session.",
+          "edgeCases": [
+            "Use --refresh to request another paid analysis."
+          ],
+          "component": "artifacts",
+          "id": "flow-2-1"
+        },
+        {
+          "name": "Build digest",
+          "icon": "file",
+          "file": "src/auditgen.rs",
+          "line": 359,
+          "purpose": "On a miss or refresh, combine selected turns with Loop evidence and context from sibling Sessions in the same Repo Entry.",
+          "detail": "On a miss or refresh, combine selected turns with Loop evidence and context from sibling Sessions in the same Repo Entry.",
+          "edgeCases": [
+            "An empty digest stops generation."
+          ],
+          "component": "standup",
+          "id": "flow-2-2"
+        },
+        {
+          "name": "Ask Experts",
+          "icon": "chat",
+          "file": "src/auditgen.rs",
+          "line": 375,
+          "purpose": "Send the evidence to four Experts in parallel through the Claude CLI.",
+          "detail": "Send the evidence to four Experts in parallel through the Claude CLI.",
+          "edgeCases": [
+            "If a pass fails, Standup does not save a partial Audit."
+          ],
+          "component": "claude",
+          "id": "flow-2-3"
+        },
+        {
+          "name": "Conclude",
+          "icon": "check",
+          "file": "src/auditgen.rs",
+          "line": 382,
+          "purpose": "A final model pass weighs the four reports and returns one conclusion.",
+          "detail": "A final model pass weighs the four reports and returns one conclusion.",
+          "edgeCases": [
+            "Treat the conclusion as a claim. The Loop counts come from the log."
+          ],
+          "component": "claude",
+          "id": "flow-2-4"
+        },
+        {
+          "id": "audit-overhead",
+          "name": "Collect usage",
+          "component": "standup",
+          "icon": "list",
+          "purpose": "Keep one Overhead record for each Expert and the concluding pass alongside the final text.",
+          "detail": "Collect usage for every pass.",
+          "edgeCases": [
+            "A failed panel stops before this step."
+          ],
+          "file": "src/auditgen.rs",
+          "line": 393
+        },
+        {
+          "name": "Store Audit",
+          "icon": "bookmark",
+          "file": "src/auditgen.rs",
+          "line": 404,
+          "purpose": "Save the conclusion and per-pass Overhead together.",
+          "detail": "Save the conclusion and per-pass Overhead together.",
+          "edgeCases": [
+            "A failed pass stops generation before this write."
+          ],
+          "component": "artifacts",
+          "id": "flow-2-5"
+        },
+        {
+          "name": "Display Audit",
+          "icon": "desktop",
+          "file": "src/cli.rs",
+          "line": 2188,
+          "purpose": "Reload the result and flag newer activity.",
+          "detail": "Reload the result and flag newer activity.",
+          "edgeCases": [
+            "The conclusion is a generated claim."
+          ],
+          "component": "standup",
+          "id": "flow-2-6"
+        }
+      ]
+    }
+  ]
+}
