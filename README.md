@@ -15,7 +15,7 @@ Choose **Morning triage** to follow an edit into the Triage Inbox or **New Audit
 to see when Standup calls Claude. Double-click **Standup** to explore the commands.
 The map runs offline and contains no Session data.
 
-The [Blueprint source](docs/architecture/standup.orbit.json) records the mapped
+The [Blueprint source](docs/architecture/standup.blueprint.json) records the mapped
 Git revision. After editing it, run Blueprint’s `pack.py` with that JSON and a
 fresh HTML path, then replace the offline copy after checking it.
 
