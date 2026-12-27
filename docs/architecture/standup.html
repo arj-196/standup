@@ -473,9 +473,6 @@ header {
   padding: 10px 20px 4px;
 }
 @media (min-width: 900px) {
-  #app:has(.split) {
-    height: 100dvh;
-  }
   .split {
     min-height: 0;
     display: grid;
@@ -1218,15 +1215,39 @@ aside h3,
   background: #171b21bb;
   padding: 16px 4px;
 }
-.flow-boundary > strong {
-  position: absolute;
-  left: 18px;
-  top: 0;
-  transform: translateY(-50%);
-  background: var(--ground);
-  color: var(--soft);
-  padding: 0 8px;
+.boundary-head {
+  padding: 0 16px 8px;
+  font-size: 19px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.flow-boundary { grid-template-rows: auto 1fr; min-width: 300px; }
+.flow-node.expanded > .flow-head { display: block; }
+.map-purpose {
   font-size: 16px;
+  line-height: 1.4;
+  color: var(--soft);
+  width: 0;
+  min-width: 100%;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.flow-head .map-purpose { padding: 0 14px 12px; }
+.step-purpose { display: none; }
+.reading .step-purpose {
+  display: block;
+  width: 228px;
+  padding: 0 12px 12px;
+  font-size: 15px;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.reading .flow-head:has(.step-purpose) { display: block; position: relative; }
+/* The explanation belongs to the same click target as the step name. */
+.reading .flow-head:has(.step-purpose) .flow-name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
 }
 .peers {
   display: flex;
@@ -1292,29 +1313,10 @@ aside h3,
   .btn.peer { padding: 8px; font-size: 16px; gap: 5px; }
   .peers:has(.peer-link + .peer-link) .tile { display: none; }
   .flow-boundary { justify-items: center; }
-  .flow-boundary > strong { justify-self: start; position: static; transform: none; background: none; }
+  .boundary-head { justify-self: stretch; }
   .peers .peer-link::after { left: 50%; right: auto; transform: rotate(90deg); transform-origin: left center; }
   .incoming .peer-link::after { top: calc(100% - 7px); }
   .outgoing .peer-link::after { top: calc(-1 * var(--bridge) - 7px); }
-}
-.chosen {
-  border-top: 1px solid var(--line);
-  padding-top: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.chosen-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 16px;
-}
-.chosen-head h2 {
-  font-size: 24px;
-}
-.chosen-head p {
-  font-size: 17px;
 }
 .fact-grid {
   display: grid;
@@ -1795,15 +1797,12 @@ aside h3,
 .trace-key span:nth-child(2) { color: var(--inspect); }
 .trace-key span:last-child { color: var(--peer); }
 .trace-key .other-links:last-child { color: var(--muted); }
-.trace-panel:not(:has(+ .flow-stage .peers)) .trace-key span:last-child { display: none; }
+.map:not(:has(.flow-stage .peers)) .trace-panel .trace-key span:last-child { display: none; }
 .trace-example { overflow-wrap: anywhere; }
 .trace-example b, .trace-peers { color: var(--route); }
 .trace-step { color: var(--soft); }
 .trace-step b { color: var(--inspect); margin-right: 8px; }
 .trace-step > div:first-child { flex: 1 1 420px; }
-.trace-panel:has(.trace-step) + .flow-stage {
-  height: clamp(330px, calc(100dvh - 382px), 820px);
-}
 .trace-number {
   display: grid;
   place-items: center;
@@ -1934,14 +1933,34 @@ aside h3,
 
 /* Architecture and flow detail share the same panning surface. */
 .graph > .cell { transform-origin: 0 0; }
-.split.flow-page { grid-template-columns: minmax(0, 1fr); }
-.flow-page .map > .trace-panel { margin: 6px 12px 10px; }
+.sr-only {
+  position: absolute;
+  max-width: 90%;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.map > .map-tools { padding: 8px 12px; gap: 8px; }
+.map-tools .trace-panel { padding: 0; border: 0; background: none; max-width: 100%; }
+.map-tools:has(.trace-step) { display: grid; grid-template-columns: auto 1fr auto; }
+.map-tools .trace-panel:has(.trace-step) { display: contents; }
+.map-tools .trace-panel:has(.trace-step) > .bar:first-child { justify-content: center; }
+.map-tools :is(.trace-example, .trace-step) { grid-column: 1 / -1; order: 1; margin: 0; }
+@media (max-width: 899px) {
+  .map-tools:has(.trace-step) { display: flex; }
+  .map-tools :is(.trace-example, .trace-step) { width: 100%; }
+}
 .flow-page .map > .stage { margin: 0 12px 12px; }
-/* Keep the target under the pointer between the first and second clicks. */
-.flow-page :is(.chosen, .flow-hint) { margin: 0 20px 12px; overflow: auto; }
-.flow-hint { color: var(--muted); padding-top: 12px; }
 @media (min-width: 900px) {
-  .flow-page :is(.chosen, .flow-hint) { flex: 0 0 min(15vh, 132px); }
+  #app:has(.split, .route-page) { height: 100dvh; overflow: clip; }
+  .split { grid-template-rows: minmax(0, 1fr); }
+  .split:not(:has(> aside)) { grid-template-columns: minmax(0, 1fr); }
+  .split > aside, .stage { overscroll-behavior: contain; }
+  .split > aside { min-width: 0; overflow-wrap: anywhere; }
+  .map > .stage { scrollbar-width: none; }
+  .route-page, .route-page .browse { min-height: 0; }
+  .route-page .browse { grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .route-page .browse > nav, .operation { overflow-y: auto; overscroll-behavior: contain; }
 }
 .flow-stage .graph { display: block; width: max-content; padding: 0; }
 .flow-stage .graph > .cell:not(.open-cell) { display: none; }
@@ -2593,7 +2612,7 @@ function validateReview(d, map = model) {
 }
 
 const overviewRules =
-  'Show one overview card per user-facing product. Verify which entry points load the same interface. Keep those access methods and the shared interface inside that product. Keep independent services separate. Check that the overview alone makes the product count clear. Preserve existing map IDs and flag ambiguous boundaries in the rationale. Trace caller, listener and handler in source. List forwarded routes once on the exposing component with client, exposedBy and handledBy IDs and both arrows. Separate kind api from asset. Mark external providers with external true and keep local processing on its runtime. Verify each journey against the caller protocol, dependency arrows and code execution order, including report scope before reads. Require inside.handoffs on every system component with internals, including every nested graph and container. Verify every branch in source. Use from or to with the peer system ID, label for parallel edges, steps with exact child names for branch-specific connections and condition for possible calls. Use [] only for verified internal-only graphs. Report unresolved gaps instead of guessing or omitting handoffs. Run pack.py and check every rendered trace. Group by execution environment. Give each system environments entry a name, kind (device, server, external or unknown), evidence, verified provider if known and columns of component IDs. Place each ID once. Keep delivery separate from runtime. Mark staff-only tools internal: true regardless of where they run. Preserve grouping when proposing changes.'
+  'Show one overview card per user-facing product. Verify which entry points load the same interface. Keep those access methods and the shared interface inside that product. Keep independent services separate. Check that the overview alone makes the product count clear. Preserve existing map IDs and flag ambiguous boundaries in the rationale. Trace caller, listener and handler in source. List forwarded routes once on the exposing component with client, exposedBy and handledBy IDs and both arrows. Separate kind api from asset. Mark external providers with external true and keep local processing on its runtime. Verify each journey against the caller protocol, dependency arrows and code execution order, including report scope before reads. Require inside.handoffs on every system component with internals, including every nested graph and container. Verify every branch in source. Use from or to with the peer system ID, label for parallel edges, steps with exact child names for branch-specific connections and condition for possible calls. Use [] only for verified internal-only graphs. Report unresolved gaps instead of guessing or omitting handoffs. Run pack.py and check every rendered trace. Group by execution environment. Give each system environments entry a name, kind (device, server, external or unknown), evidence, verified provider if known and columns of component IDs. Place each ID once. Keep delivery separate from runtime. Mark staff-only tools internal: true regardless of where they run. Preserve grouping when proposing changes. Record anything deliberately omitted whose absence could mislead in a top-level leftOut list of {what, why, evidence}.'
 
 function reviewRequest(idea) {
   const template = {
@@ -3034,6 +3053,10 @@ function render(fresh = false, restored) {
   }
   scrollTo(0, y)
   if (focus) $(focus)?.focus({ preventScroll: true })
+  if (inFlow() && at.inspect && (!old?.inspect || old.selection !== at.selection || old.connection !== at.connection)) {
+    $('aside').scrollTop = 0
+    revealInStage(at.connection ? $('.wire-label[aria-pressed=true]') : $('.flow-node.on > .flow-head'))
+  }
   if (flowChange) {
     if (!saved && !at.expanded) revealInStage($('.flow-node.on > .flow-head .flow-name'))
     if (cards) animateFlow(cards)
@@ -3080,7 +3103,7 @@ const logo = `<svg aria-hidden="true" width="28" height="28" viewBox="0 0 28 28"
 function header() {
   const onMap = at.screen === 'map',
     plans = model.proposals?.length || 0
-  const place = at.screen === 'inside' || inFlow() ? trail() : `<span class="project">${esc(model.project)}</span>`
+  const place = at.screen === 'inside' ? trail() : model.project === 'Blueprint' ? '' : `<span class="project">${esc(model.project)}</span>`
   const tabs = onMap
     ? `<nav class="tabs" aria-label="Views" data-keep="tabs">${views
         .map((v, i) => `<button data-do="view" data-v="${i}" aria-pressed="${i === at.view}">${esc(v.label)}</button>`)
@@ -3191,7 +3214,7 @@ function openDocument(doc, fromFile = false) {
   documentId = saved?.documentId ?? Date.now()
   imported = !!saved?.imported
   if (fromFile) rememberImport()
-  document.title = doc.project + ' · Blueprint'
+  document.title = doc.project === 'Blueprint' ? doc.project : doc.project + ' · Blueprint'
   at = { screen: 'map', view: 0, sel: null, edge: -1, step: 0, tour: -1, compare: 'both', plan: 0, path: [] }
   const named = views.findIndex((v) => encodeURIComponent(v.label) === location.hash.slice(1))
   if (named > 0) at.view = named
@@ -3478,7 +3501,7 @@ function updateZoomLabel() {
   const percent = $('#percent')
   if (percent) percent.textContent = graphZoom === 1 ? 'Fit' : Math.round(graphZoom * 100) + '%'
 }
-// Zoom changes the camera only. Reuse measured geometry, including all wire routes.
+// Reuse measured geometry between changes in the level of detail.
 let camera, zoomFrame
 function setGraphScale(stage, el, fit, width, height) {
   cancelAnimationFrame(zoomFrame)
@@ -3540,8 +3563,9 @@ function zoomGraph(factor, x, y) {
   updateZoomLabel()
 
   // Account for auto-centering when a small graph grows past the viewport.
-  const box = stage.getBoundingClientRect(), start = sizer.getBoundingClientRect()
   const px = x ?? stage.clientWidth / 2, py = y ?? stage.clientHeight / 2
+  if (inFlow()) flowReadingMode(px, py)
+  const box = stage.getBoundingClientRect(), start = sizer.getBoundingClientRect()
   const dx = (box.left + px - start.left) / zoom, dy = (box.top + py - start.top) / zoom
   const left = stage.scrollLeft, top = stage.scrollTop
   const target = !factor && camera.focus?.getBoundingClientRect()
@@ -3566,7 +3590,7 @@ function zoomGraph(factor, x, y) {
   else zoomFrame = requestAnimationFrame(frame)
 }
 
-// Drag to pan, pinch or Command-scroll to zoom at the pointer.
+// Chrome sends pinch as Ctrl+wheel. Leave unmodified gestures to native two-axis scrolling.
 actions['zoom-in'] = () => zoomGraph(1.2)
 actions['zoom-out'] = () => zoomGraph(1 / 1.2)
 actions.fit = () => zoomGraph(0)
@@ -3590,10 +3614,12 @@ function graphReady(graph) {
   stage.addEventListener(
     'wheel',
     (e) => {
-      if (!e.metaKey && !e.ctrlKey) return stopZoom()
+      if (!e.ctrlKey && !e.metaKey) return stopZoom()
+      if (!e.deltaY) return
       e.preventDefault()
       const r = stage.getBoundingClientRect()
-      zoomGraph(Math.exp(-e.deltaY * (e.metaKey ? 0.0025 : 0.01)), e.clientX - r.left, e.clientY - r.top)
+      const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? stage.clientHeight : 1)
+      zoomGraph(Math.exp(-delta * (e.ctrlKey ? 0.01 : 0.0025)), e.clientX - r.left, e.clientY - r.top)
     },
     { passive: false },
   )
@@ -3848,10 +3874,11 @@ actions.part = (id, el, e) => {
     return go({ view: views.indexOf(architecture()), sel: id, edge: -1, tour: -1 })
   }
   show({ sel: id, edge: -1, tour: -1 })
-  $('aside').scrollTop = 0
+  if ($('aside')) $('aside').scrollTop = 0
 }
 actions.edge = (i) => {
   pausePlay()
+  at.hideDetails = false
   const system = views.indexOf(architecture())
   if (inFlow()) return go({ path: [], section: null, edge: Number(i) })
   if (at.view === system) show({ edge: Number(i), tour: -1 })
@@ -3964,6 +3991,10 @@ function cardDetail(n, explore) {
 const countBy = (list, key) => list.reduce((all, x) => ({ ...all, [key(x)]: (all[key(x)] || 0) + 1 }), {})
 
 // Side panel
+actions.details = () => show(inFlow() ? { inspect: !at.inspect } : { hideDetails: !at.hideDetails })
+const closeDetails = () => button('×', 'details', '', 'square', 'aria-label="Close details"')
+const detailsButton = () => button('Details', 'details', '', 'short', 'aria-label="Show details"')
+
 function brief() {
   if (at.edge >= 0) {
     const [a, b, label, , info] = architecture().edges[at.edge],
@@ -3995,7 +4026,7 @@ function sidePanel() {
     if (part.routes?.length) deeper.push(button('See ' + caption(part), 'routes', part.id, deeper.length ? '' : 'primary'))
   }
   return `<aside aria-label="Explanation" data-keep="aside">
-<div aria-live="polite" class="brief ${flow && at.edge < 0 ? 'steady' : ''}"><div><p class="kicker ${b.gold ? 'gold' : ''}">${esc(b.kicker)}</p><h2>${esc(b.name)}</h2></div>
+<div aria-live="polite" class="brief ${flow && at.edge < 0 ? 'steady' : ''}"><div><p class="kicker ${b.gold ? 'gold' : ''}">${esc(b.kicker)}</p><div class="bar"><h2>${esc(b.name)}</h2>${!flow && at.tour < 0 ? closeDetails() : ''}</div></div>
 <p class="purpose">${esc(b.text || copyFor(b.node).purpose)}</p>${environmentInfo(part)}${watch(b.node)}</div>
 ${at.edge >= 0 ? `<div class="pair">${architecture().edges[at.edge].slice(0, 2).map((i) => button(esc(parts()[i].name), 'part', parts()[i].id)).join('')}</div>` : flow ? stepList() + editFlow() + files() : connections()}
 <div class="foot">${deeper.join('')}
@@ -4093,15 +4124,17 @@ screens.map = {
       }
       const sectionsBar = Object.keys(tabs).length > 1 ? segmented('Section', tabs, 'section', at.section) : ''
       return `<main class="split flow-page"><section aria-label="Architecture map" class="map">
-        <div class="bar"><div class="heading"><h1>Inside ${esc(focused.name)}</h1><p>${component(at.path[0])?.internal ? "Internal tool · " : ""}${esc(copyFor(focused).purpose)}</p></div>
-        <div class="controls">${sectionsBar}${button('↑ One level', 'up', '', 'short', 'title="Zoom out one level (Escape)"')}${zoomTools()}</div></div>
-        ${flow.controls}${graphHTML(this.graph, model.project + ' architecture map')}${flow.detail}</section></main>`
+        <h1 class="sr-only">Inside ${esc(focused.name)}</h1>
+        <div class="bar map-tools"><div class="controls">${button('Overview', 'map', '', 'short')}${button('↑ One level', 'up', '', 'short', 'title="Zoom out one level (Escape)"')}${sectionsBar}</div>
+        ${flow.controls}
+        <div class="controls">${at.inspect ? '' : detailsButton()}${zoomTools()}</div></div>
+        ${graphHTML(this.graph, model.project + ' architecture map')}</section>${flow.detail}</main>`
     }
     const line = touring
       ? `<b>Tour ${at.tour + 1} of ${model.tour.length}</b> ${esc(model.tour[at.tour].caption)}`
       : flow
         ? `Step ${at.step + 1} of ${steps().length}, in ${esc(component(owner(steps()[at.step]))?.name || steps()[at.step].name)}`
-        : 'Click a component for details. Double-click to zoom in.'
+        : 'Scroll or drag to pan. Pinch or ⌘-scroll to zoom.'
     const nudge = (action, i, label, off) =>
       button(icon('arrow', 17), action, i, 'square ' + (label.startsWith('Previous') ? 'flip' : ''), `aria-label="${label}" ${off ? 'disabled' : ''}`)
     const controls = touring
@@ -4119,12 +4152,13 @@ screens.map = {
             )
           : '') +
         (flow ? nudge('step', at.step + 1, 'Next step', at.step === steps().length - 1) : '')
+    const closed = at.hideDetails && !flow && !touring
     this.graph = mapGraph()
-    return `<main class="split"><section aria-label="Architecture map" class="map"><div class="bar"><div class="heading"><h1>${grouped() ? (flow ? esc(v.label) : 'Where does '+esc(model.project)+' run?') : esc(v.title)}</h1><p>${line}</p></div><div class="controls">${environmentGroups() ? segmented('Layout',{components:'Components',env:'Environments'},'grouping',grouped()?'env':'components') : ''}${controls}${zoomTools()}</div></div>${graphHTML(this.graph, model.project + ' architecture map')}</section>${sidePanel()}</main>`
+    return `<main class="split"><section aria-label="Architecture map" class="map"><div class="bar"><div class="heading"><h1>${grouped() ? (flow ? esc(v.label) : 'Where does '+esc(model.project)+' run?') : esc(v.title)}</h1><p>${line}</p></div><div class="controls">${environmentGroups() ? segmented('Layout',{components:'Components',env:'Environments'},'grouping',grouped()?'env':'components') : ''}${controls}${closed ? detailsButton() : ''}${zoomTools()}</div></div>${graphHTML(this.graph, model.project + ' architecture map')}</section>${closed ? '' : sidePanel()}</main>`
   },
   ready() {
     graphReady(this.graph)
-    if (inFlow()) return
+    if (!$('#ask')) return
     $('#ask').oninput = (e) => (ask = e.target.value)
     $('#ask').onkeydown = (e) => e.key === 'Enter' && actions['copy-ask']()
     if ($('#edit')) $('#edit').ontoggle = (e) => (editing = e.target.open)
@@ -4383,7 +4417,7 @@ actions.scenario = (mode) => {
       if (common) selection = common
     }
   }
-  show({ ...(after.active && selection !== at.expanded && { expanded: parentFlow(selection) }), trace: mode, tracePrefix: after.active ? after.prefix : null, selection, connection: null })
+  show({ inspect: false, ...(after.active && selection !== at.expanded && { expanded: parentFlow(selection) }), trace: mode, tracePrefix: after.active ? after.prefix : null, selection, connection: null })
   revealTrace()
 }
 function revealTrace() {
@@ -4439,7 +4473,7 @@ function traceHTML(example, handoffs) {
     <div class="bar trace-step"><div aria-live="polite"><b>${progress}</b> ${current ? esc(explanations[index]) : 'Select a numbered component or restart the trace.'}</div>
     <div class="controls">${button('Previous', 'traceStep', steps[index - 1] || '', 'short', !current || index === 0 ? 'disabled' : '')}${button(next ? 'Next step' : 'Restart', 'traceStep', steps[next], 'short primary')}</div></div>`
   }
-  return `<section class="trace-panel" aria-label="${esc(title)}"><div class="bar"><strong>${esc(title)}</strong>${key}${controls}</div>${detail}</section>`
+  return `<section class="trace-panel" aria-label="${esc(title)}"><div class="bar">${key}${controls}</div>${detail}</section>`
 }
 
 function traceLayer(example, prefix, graph) {
@@ -4478,6 +4512,7 @@ function openInside(id, section, more = {}) {
     path: [id],
     fromLevel: at.screen === 'map' && !inFlow() ? 'map' : null,
     section: tab,
+    inspect: false,
     trace: 'all',
     tracePrefix: null,
     selection: more.group == null ? '' : String(more.group),
@@ -4501,7 +4536,7 @@ actions['route-at'] = (v) => openInside(v.slice(0, v.lastIndexOf('|')), 'routes'
 actions.section = (section) => show({ screen: section === 'how' ? 'map' : 'inside', section })
 function trail() {
   const path = focusPath()
-  return `<nav class="trail" aria-label="Depth"><button class="text" data-do="map" data-v="">${esc(model.project)}</button>${path
+  return `<nav class="trail" aria-label="Depth"><button class="text" data-do="map" data-v="">${model.project === 'Blueprint' ? 'Overview' : esc(model.project)}</button>${path
     .map((_, i) => {
       const name = esc(resolve(path.slice(0, i + 1)).name)
       return `<span aria-hidden="true">/</span>${i === path.length - 1 ? `<span aria-current="page">${name}</span>` : `<button class="text" data-do="climb" data-v="${i + 1}">${name}</button>`}`
@@ -4517,7 +4552,7 @@ const isExpanded = (v) => at.expanded === v || at.expanded?.startsWith(v + '/')
 
 function focusFlow(expanded, selection = expanded) {
   const keep = at.tracePrefix != null && (expanded + '/').startsWith(at.tracePrefix)
-  const next = { expanded, selection, connection: null, ...(!keep && { trace: 'all', tracePrefix: null }) }
+  const next = { expanded, selection, inspect: false, connection: null, ...(!keep && { trace: 'all', tracePrefix: null }) }
   if (expanded && !isExpanded(expanded)) go({ ...next, fromLevel: at.expanded })
   else show(next)
 }
@@ -4543,9 +4578,9 @@ actions.zoomItem = (v) => {
 actions.item = (v, el, e) => {
   // Selection redraws the button. Use the browser's click count on its replacement.
   if (e.detail === 2 && at.selection === v && flowNode(v).inside) return actions.zoomItem(v)
-  if (at.selection !== v || at.connection) show({ selection: v, connection: null })
+  show({ selection: v, connection: null, inspect: at.inspect || !flowNode(v).inside })
 }
-actions.connection = (v) => show({ connection: v })
+actions.connection = (v) => show({ connection: v, inspect: true })
 
 // Each column follows its dependencies. Break cycles in document order and
 // route return paths and shortcuts in separate lanes below the columns.
@@ -4570,6 +4605,13 @@ function flowColumns(graph) {
     ;(columns[rank] ??= []).push(i)
   }
   return { columns, ranks }
+}
+
+// Prefer authored short copy, then a complete first sentence when it fits.
+function summaryText(n) {
+  const text = n.shortPurpose || n.purpose || n.detail || n.summary || ''
+  const first = text.split(/(?<=[.!?])\s/)[0]
+  return esc(first.length <= 105 ? first : first.slice(0, 102).replace(/\s+\S*$/, '') + '…')
 }
 
 function flowHTML(graph, prefix = '', example = null) {
@@ -4612,7 +4654,9 @@ function flowHTML(graph, prefix = '', example = null) {
     <div class="flow-head"><button class="flow-name" ${current ? 'aria-current="step"' : ''} data-do="item" data-v="${key}" aria-pressed="${at.selection === key && !at.connection}"
       ${n.inside ? `aria-expanded="${!!open}" aria-keyshortcuts="Enter" title="Double-click or press Enter to zoom ${at.expanded === key ? 'out' : 'in'}"` : ''}>
       ${step >= 0 ? `<span class="trace-number">${step + 1}</span>` : tile(n.icon || 'box', 'small')}<b>${esc(n.name)}</b>
-      ${n.inside ? `<span class="flow-depth" aria-hidden="true">${at.expanded === key ? '−' : n.inside.nodes.length + ' ↗'}</span>` : ''}</button></div>
+      ${n.inside ? `<span class="flow-depth" aria-hidden="true">${at.expanded === key ? '−' : n.inside.nodes.length + ' ↗'}</span>` : ''}</button>
+      ${open && at.expanded === key ? `<p class="map-purpose">${summaryText(n)}</p>` : ''}
+      ${!open && prefix === (at.expanded ? at.expanded + '/' : '') ? `<p class="step-purpose">${summaryText(n)}</p>` : ''}</div>
     ${open ? flowHTML(n.inside, key + '/', example) : ''}</article>`
           })
           .join('') +
@@ -4699,6 +4743,36 @@ function drawFlowLayer(layer) {
   })
 }
 
+// Crossing the reading threshold changes the size of the cards. Re-route
+// once, keeping the closest step under the pointer and the original Fit scale.
+function flowReadingMode(x, y) {
+  const { el, stage, zoom } = camera
+  const reading = graphZoom >= 1.15
+  if (reading === el.classList.contains('reading')) return
+  const bounds = stage.getBoundingClientRect()
+  const px = bounds.left + x, py = bounds.top + y
+  let anchor, before, nearest = Infinity
+  for (const step of el.querySelectorAll('.flow-head:has(.step-purpose) .flow-name')) {
+    const r = step.getBoundingClientRect()
+    const distance = Math.hypot(r.left + r.width / 2 - px, r.top + r.height / 2 - py)
+    if (distance < nearest) {
+      nearest = distance
+      anchor = step
+      before = r
+    }
+  }
+  el.classList.toggle('reading', reading)
+  el.querySelectorAll('.flow-layer').forEach(drawFlowLayer)
+  camera.width = el.offsetWidth
+  camera.height = el.offsetHeight
+  paintScale(zoom)
+  if (anchor) {
+    const after = anchor.getBoundingClientRect()
+    stage.scrollLeft += after.left - before.left + (after.width - before.width) / 2
+    stage.scrollTop += after.top - before.top
+  }
+}
+
 function layoutFlow(stage) {
   const el = stage.querySelector('.flow-context, .flow-layer')
   if (matchMedia('(max-width: 780px)').matches) {
@@ -4706,6 +4780,7 @@ function layoutFlow(stage) {
     stage.style.height = Math.max(300, innerHeight - top - 48) + 'px'
   } else stage.style.height = ''
   const grid = stage.querySelector('.graph')
+  grid.classList.remove('reading')
   // Reserve space before measuring parent layers. Side-lane labels use their own gutter.
   for (const layer of stage.querySelectorAll('.flow-layer.stacked')) {
     const labels = layer.querySelectorAll(':scope > .wire-label')
@@ -4738,6 +4813,7 @@ function layoutFlow(stage) {
   // Allow the compact three-column layout a little extra room on phones.
   const minimum = stage.clientWidth < 540 && target ? .75 : .8
   setGraphScale(stage, grid, Math.max(minimum, fit), grid.offsetWidth, grid.offsetHeight)
+  if (graphZoom >= 1.15) flowReadingMode(stage.clientWidth / 2, stage.clientHeight / 2)
   frame ||= el
   if (frame) {
     camera.focus = frame
@@ -4790,21 +4866,22 @@ function handoffs(flow = '', trace = null) {
     const links = from ? incoming : outgoing
     links.push(flow ? `<div class="peer-link${state}">${link}</div>` : link)
   }
-  if (!incoming.length && !outgoing.length) return flow
   if (flow) {
+    const owner = resolve(path)
     const side = (direction, links) => links.length
       ? `<nav class="peers ${direction}" aria-label="${direction} connections">${links.join('')}</nav>` : ''
     return `<div class="flow-context">${side('incoming', incoming)}
-      <div class="flow-boundary"><strong>${esc(resolve(path).name)}</strong>${flow}</div>
+      <div class="flow-boundary"><div class="boundary-head"><strong>${owner.internal ? 'Internal tool · ' : ''}${esc(owner.name)}</strong>${!at.expanded ? `<p class="map-purpose">${summaryText(owner)}</p>` : ''}</div>${flow}</div>
       ${side('outgoing', outgoing)}</div>`
   }
+  if (!incoming.length && !outgoing.length) return ''
   const group = (name, links) => (links.length ? `<div>${name} ${links.join('')}</div>` : '')
   return `<nav class="handoffs" aria-label="Connections">${group('From', incoming)}${group('To', outgoing)}</nav>`
 }
 
 function howHTML(node) {
   const example = componentTrace(node)
-  let n = at.selection ? flowNode(at.selection) : null,
+  let n = at.selection ? flowNode(at.selection) : resolve(focusPath()),
     name = n?.name
   if (at.connection) {
     const path = flowPath(at.connection),
@@ -4818,7 +4895,12 @@ function howHTML(node) {
   return {
     diagram: `<svg width="0" height="0" style="position:absolute"><defs><marker id="flow-head" orient="auto" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10" refY="5"><path d="M0 0L10 5L0 10Z" fill="context-stroke"/></marker></defs></svg>${handoffs(flowHTML(node.inside, '', example), trace)}`,
     controls: traceHTML(example, trace),
-    detail: n ? `<section class="chosen" aria-live="polite"><div class="chosen-head"><h2>${esc(name)}</h2><p>${esc(copyFor(n).purpose)}</p></div>${watch(n)}</section>` : `<p class="flow-hint">Click a step for details.${node.inside.nodes.some(step => step.inside) ? ' Double-click a step marked ↗ to zoom in.' : ''}</p>`,
+    detail: at.inspect ? `<aside class="chosen" aria-label="Details" data-keep="aside"><div class="brief" aria-live="polite">
+      <div class="bar"><h2>${esc(name)}</h2>${closeDetails()}</div>
+      <p class="purpose">${esc(copyFor(n).purpose)}</p>${watch(n)}
+      ${n === node ? environmentInfo(node) : ''}
+      ${!at.connection && at.selection && n.inside && !isExpanded(at.selection) ? button('Go inside', 'zoomItem', at.selection) : ''}
+      </div></aside>` : '',
   }
 }
 
@@ -4918,15 +5000,16 @@ screens.inside = {
     this.graph = at.section === 'tables' ? tablesGraph(node) : null
     const body = { routes: routesHTML, tables: () => graphHTML(this.graph, node.name + ' records') }[at.section](node)
     const focused = resolve(focusPath())
-    const head = `<div class="bar inside-bar"><div class="heading with-tile">${tile(focused.icon || 'list')}<div><h1>Inside ${esc(focused.name)}</h1><p>${esc(copyFor(focused).purpose)}</p></div></div><div class="controls">${Object.keys(tabs).length > 1 ? segmented('Section', tabs, 'section', at.section) : ''}${this.graph ? zoomTools() : ''}</div></div>${at.section === 'how' ? '' : handoffs()}`
+    const head = `<div class="bar inside-bar"><div class="heading with-tile">${tile(focused.icon || 'list')}<div><h1>${this.graph ? 'Inside ' + esc(focused.name) : esc(focused.name) + ' routes'}</h1></div></div><div class="controls">${Object.keys(tabs).length > 1 ? segmented('Section', tabs, 'section', at.section) : ''}${this.graph ? zoomTools() : ''}</div></div>${at.section === 'how' ? '' : handoffs()}`
     return this.graph
       ? `<main class="split"><section class="map">${head}${body}</section>${tablePanel(node)}</main>`
-      : `<main class="page">${head}${body}</main>`
+      : `<main class="page route-page">${head}${body}</main>`
   },
   ready() {
     if (this.graph) graphReady(this.graph)
     if (at.section !== 'routes') return
     const node = resolve(at.path)
+    $('.operation').scrollTop = 0
     renderContract($('#contract'), node.routes[at.route] || node.routes[0])
     $('#find').oninput = (e) => {
       routeQuery = e.target.value
